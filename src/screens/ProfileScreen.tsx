@@ -1,0 +1,691 @@
+/**
+ * Profile screen - editable user profile.
+ * Route: /(tabs)/profile
+ */
+import { useState } from 'react';
+import {
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { router } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
+import { skillCatalog } from '@/constants/data';
+import { useAppContext } from '@/context/AppContext';
+import { Icon } from '@/components/Icon';
+import { Tag } from '@/components/Tag';
+import { Toast } from '@/components/Toast';
+
+type EditSection = 'identity' | 'bio' | 'teaches' | 'learns' | 'availability' | null;
+
+export default function ProfileScreen() {
+  const { profile, setProfile, toast, logout } = useAppContext();
+  const [editing, setEditing] = useState<EditSection>(null);
+  const [nameDraft, setNameDraft] = useState(profile.name);
+  const [majorDraft, setMajorDraft] = useState(profile.major);
+  const [yearDraft, setYearDraft] = useState(profile.year);
+  const [availDraft, setAvailDraft] = useState(profile.availability);
+  const [bioDraft, setBioDraft] = useState(profile.bio);
+  const [teachDraft, setTeachDraft] = useState<string[]>(profile.teaches);
+  const [learnDraft, setLearnDraft] = useState<string[]>(profile.learns);
+
+  const startEditing = (section: NonNullable<EditSection>) => {
+    setNameDraft(profile.name);
+    setMajorDraft(profile.major);
+    setYearDraft(profile.year);
+    setAvailDraft(profile.availability);
+    setBioDraft(profile.bio);
+    setTeachDraft(profile.teaches);
+    setLearnDraft(profile.learns);
+    setEditing(section);
+  };
+
+  const saveEditing = () => {
+    if (editing === 'teaches' && !teachDraft.length) return;
+    if (editing === 'learns' && !learnDraft.length) return;
+    if (editing === 'identity' && nameDraft.trim() && majorDraft.trim() && yearDraft.trim()) {
+      setProfile((p) => ({
+        ...p,
+        name: nameDraft.trim(),
+        major: majorDraft.trim(),
+        year: yearDraft.trim(),
+      }));
+    }
+    if (editing === 'bio' && bioDraft.trim()) {
+      setProfile((p) => ({ ...p, bio: bioDraft.trim() }));
+    }
+    if (editing === 'availability' && availDraft.trim()) {
+      setProfile((p) => ({ ...p, availability: availDraft.trim() }));
+    }
+    if (editing === 'teaches' && teachDraft.length) {
+      setProfile((p) => ({ ...p, teaches: teachDraft }));
+    }
+    if (editing === 'learns' && learnDraft.length) {
+      setProfile((p) => ({ ...p, learns: learnDraft }));
+    }
+    setEditing(null);
+  };
+
+  const toggleSkill = (section: 'teaches' | 'learns', skill: string) => {
+    if (section === 'teaches') {
+      setTeachDraft((prev) =>
+        prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill]
+      );
+    } else {
+      setLearnDraft((prev) =>
+        prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill]
+      );
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    router.replace('/login');
+  };
+
+  return (
+    <View style={styles.root}>
+      <SafeAreaView style={styles.safeTop} edges={['top']} />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.eyebrow}>YOUR SPACE</Text>
+            <Text style={styles.pageTitle}>Profile</Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.iconButton, editing === 'identity' && styles.iconButtonActive]}
+            onPress={() => startEditing('identity')}
+            accessibilityLabel="Edit profile information"
+          >
+            <Icon name="edit" size={18} color={editing === 'identity' ? Colors.lavenderDark : Colors.ink} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Profile hero */}
+        <View style={styles.profileCard}>
+          <View style={styles.banner}>
+            <View style={styles.bannerMark}>
+              <Icon name="spark" size={30} color="rgba(255,255,255,0.5)" />
+            </View>
+          </View>
+          <View style={styles.profileIdentity}>
+            <View style={styles.ownAvatarWrap}>
+              <Image source={{ uri: profile.image }} style={styles.ownAvatar} />
+              <View style={styles.avatarEditBadge}>
+                <Icon name="edit" size={12} color={Colors.lavenderDark} />
+              </View>
+            </View>
+
+            {editing === 'identity' ? (
+              <View style={styles.identityEditor}>
+                <View style={styles.inputField}>
+                  <Text style={styles.inputLabel}>Full name</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={nameDraft}
+                    onChangeText={setNameDraft}
+                    autoFocus
+                  />
+                </View>
+                <View style={styles.inputField}>
+                  <Text style={styles.inputLabel}>Major</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={majorDraft}
+                    onChangeText={setMajorDraft}
+                  />
+                </View>
+                <View style={styles.inputField}>
+                  <Text style={styles.inputLabel}>Year</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={yearDraft}
+                    onChangeText={setYearDraft}
+                    placeholder="3rd year"
+                    placeholderTextColor={Colors.muted}
+                  />
+                </View>
+                <EditorActions onCancel={() => setEditing(null)} onSave={saveEditing} />
+              </View>
+            ) : (
+              <View style={styles.profileInfo}>
+                <Text style={styles.profileName}>{profile.name}</Text>
+                <Text style={styles.profileMeta}>{profile.major} · {profile.year}</Text>
+              </View>
+            )}
+
+            <View style={styles.statsRow}>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>4.9</Text>
+                <Text style={styles.statLabel}>Rating</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>14</Text>
+                <Text style={styles.statLabel}>Swaps</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>6</Text>
+                <Text style={styles.statLabel}>Skills</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* About me */}
+        <View style={[styles.section, editing === 'bio' && styles.sectionEditing]}>
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.sectionTitle}>About me</Text>
+            {editing !== 'bio' && (
+              <TouchableOpacity style={styles.editLink} onPress={() => startEditing('bio')}>
+                <Icon name="edit" size={14} color={Colors.lavenderDark} />
+                <Text style={styles.editLinkText}>Edit</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {editing === 'bio' ? (
+            <View style={styles.inlineEditor}>
+              <TextInput
+                style={styles.textArea}
+                value={bioDraft}
+                onChangeText={setBioDraft}
+                multiline
+                maxLength={240}
+                autoFocus
+                textAlignVertical="top"
+              />
+              <View style={styles.textAreaMeta}>
+                <Text style={styles.charCount}>{bioDraft.length}/240</Text>
+                <EditorActions onCancel={() => setEditing(null)} onSave={saveEditing} />
+              </View>
+            </View>
+          ) : (
+            <Text style={styles.bodyText}>{profile.bio}</Text>
+          )}
+        </View>
+
+        {/* Can teach */}
+        <View style={[styles.section, editing === 'teaches' && styles.sectionEditing]}>
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.sectionTitle}>Can teach</Text>
+            {editing !== 'teaches' && (
+              <TouchableOpacity style={styles.editLink} onPress={() => startEditing('teaches')}>
+                <Icon name="edit" size={14} color={Colors.lavenderDark} />
+                <Text style={styles.editLinkText}>Edit</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {editing === 'teaches' ? (
+            <SkillPicker
+              section="teaches"
+              selected={teachDraft}
+              onToggle={(s) => toggleSkill('teaches', s)}
+              onCancel={() => setEditing(null)}
+              onSave={saveEditing}
+            />
+          ) : (
+            <View style={styles.tagWrap}>
+              {profile.teaches.map((s) => (
+                <Tag key={s} tone="lavender">{s}</Tag>
+              ))}
+            </View>
+          )}
+        </View>
+
+        {/* Want to learn */}
+        <View style={[styles.section, editing === 'learns' && styles.sectionEditing]}>
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.sectionTitle}>Want to learn</Text>
+            {editing !== 'learns' && (
+              <TouchableOpacity style={styles.editLink} onPress={() => startEditing('learns')}>
+                <Icon name="edit" size={14} color={Colors.lavenderDark} />
+                <Text style={styles.editLinkText}>Edit</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {editing === 'learns' ? (
+            <SkillPicker
+              section="learns"
+              selected={learnDraft}
+              onToggle={(s) => toggleSkill('learns', s)}
+              onCancel={() => setEditing(null)}
+              onSave={saveEditing}
+            />
+          ) : (
+            <View style={styles.tagWrap}>
+              {profile.learns.map((s) => (
+                <Tag key={s} tone="blue">{s}</Tag>
+              ))}
+            </View>
+          )}
+        </View>
+
+        {/* Availability */}
+        <View style={[styles.section, editing === 'availability' && styles.sectionEditing]}>
+          {editing === 'availability' ? (
+            <View style={styles.availEditor}>
+              <View style={styles.availTitle}>
+                <View style={styles.availIcon}>
+                  <Icon name="calendar" size={18} color={Colors.lavenderDark} />
+                </View>
+                <View>
+                  <Text style={styles.sectionTitle}>Availability</Text>
+                  <Text style={styles.availSub}>Let others know when you are free to swap.</Text>
+                </View>
+              </View>
+              <View style={styles.inputField}>
+                <Text style={styles.inputLabel}>Your preferred schedule</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={availDraft}
+                  onChangeText={setAvailDraft}
+                  placeholder="e.g. Weekdays after 4 PM"
+                  placeholderTextColor={Colors.muted}
+                  autoFocus
+                />
+              </View>
+              <View style={styles.suggestions}>
+                {['Weekdays after 4 PM', 'Weekend mornings', 'Flexible'].map((opt) => (
+                  <TouchableOpacity
+                    key={opt}
+                    style={[styles.suggestion, availDraft === opt && styles.suggestionActive]}
+                    onPress={() => setAvailDraft(opt)}
+                  >
+                    <Text style={[styles.suggestionText, availDraft === opt && styles.suggestionTextActive]}>
+                      {opt}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <EditorActions onCancel={() => setEditing(null)} onSave={saveEditing} />
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.availRow}
+              onPress={() => startEditing('availability')}
+              activeOpacity={0.75}
+            >
+              <View style={styles.availIcon}>
+                <Icon name="calendar" size={18} color={Colors.lavenderDark} />
+              </View>
+              <View style={styles.availInfo}>
+                <Text style={styles.sectionTitle}>Availability</Text>
+                <Text style={styles.availValue}>{profile.availability}</Text>
+              </View>
+              <Icon name="chevron" size={18} color={Colors.muted} />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Sign Out Button */}
+        <TouchableOpacity
+          style={styles.logoutButton}
+          onPress={handleLogout}
+          activeOpacity={0.8}
+        >
+          <Icon name="close" size={16} color={Colors.danger} />
+          <Text style={styles.logoutText}>Sign Out</Text>
+        </TouchableOpacity>
+      </ScrollView>
+
+      {toast ? <Toast message={toast} /> : null}
+    </View>
+  );
+}
+
+function EditorActions({
+  onCancel,
+  onSave,
+}: {
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <View style={styles.editorActions}>
+      <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>
+        <Icon name="close" size={13} color={Colors.muted} />
+        <Text style={styles.cancelText}>Cancel</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.saveButton} onPress={onSave}>
+        <Icon name="check" size={13} color={Colors.white} />
+        <Text style={styles.saveText}>Save</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+function SkillPicker({
+  section,
+  selected,
+  onToggle,
+  onCancel,
+  onSave,
+}: {
+  section: 'teaches' | 'learns';
+  selected: string[];
+  onToggle: (skill: string) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <View style={styles.inlineEditor}>
+      <View style={styles.pickerHeading}>
+        <View>
+          <Text style={styles.pickerTitle}>Select skills</Text>
+          <Text style={styles.pickerSub}>
+            {section === 'teaches'
+              ? 'Choose everything you can confidently teach.'
+              : 'Pick the skills you are interested in learning.'}
+          </Text>
+        </View>
+        <Text style={styles.selectedCount}>{selected.length} selected</Text>
+      </View>
+      <View style={styles.skillGrid}>
+        {skillCatalog.map((skill) => {
+          const active = selected.includes(skill);
+          const activeTone = section === 'teaches' ? styles.teachSelected : styles.learnSelected;
+          return (
+            <TouchableOpacity
+              key={skill}
+              style={[styles.skillChip, active && activeTone]}
+              onPress={() => onToggle(skill)}
+              activeOpacity={0.75}
+            >
+              {active && (
+                <Icon
+                  name="check"
+                  size={11}
+                  color={section === 'teaches' ? Colors.lavenderDark : Colors.blueDark}
+                />
+              )}
+              <Text
+                style={[
+                  styles.skillChipText,
+                  active && (section === 'teaches' ? styles.teachChipText : styles.learnChipText),
+                ]}
+              >
+                {skill}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      {!selected.length && (
+        <Text style={styles.pickerError}>Select at least one skill.</Text>
+      )}
+      <EditorActions onCancel={onCancel} onSave={onSave} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: Colors.paper },
+  safeTop: { backgroundColor: Colors.paper },
+  scroll: { flex: 1 },
+  content: { padding: 20, paddingTop: 12, paddingBottom: 140, gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  eyebrow: { fontFamily: Typography.fontFamily, fontSize: 12, fontWeight: '800', letterSpacing: 1.2, color: Colors.muted },
+  pageTitle: { fontFamily: Typography.fontFamily, fontSize: 28, fontWeight: '800', letterSpacing: -0.9, color: Colors.ink, marginTop: 4 },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadow.card,
+  },
+  iconButtonActive: { backgroundColor: Colors.lavenderLight, borderColor: '#cfcaf8' },
+  profileCard: {
+    backgroundColor: Colors.white,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    overflow: 'hidden',
+    ...Shadow.card,
+  },
+  banner: {
+    height: 95,
+    backgroundColor: '#b8b0f7',
+    position: 'relative',
+    overflow: 'hidden',
+    alignItems: 'flex-end',
+    justifyContent: 'flex-end',
+    paddingRight: 20,
+    paddingBottom: 14,
+  },
+  bannerMark: { opacity: 0.7 },
+  profileIdentity: { padding: 20, paddingTop: 0, gap: 14, alignItems: 'center' },
+  ownAvatarWrap: {
+    position: 'relative',
+    width: 86,
+    height: 86,
+    marginTop: -43,
+    alignSelf: 'center',
+  },
+  ownAvatar: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    borderWidth: 4,
+    borderColor: Colors.white,
+    backgroundColor: Colors.gray,
+    ...Shadow.card,
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.ink,
+    borderWidth: 3,
+    borderColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadow.card,
+  },
+  profileInfo: { alignItems: 'center', gap: 4, width: '100%' },
+  profileName: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+    color: Colors.ink,
+    textAlign: 'center',
+  },
+  profileMeta: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    color: Colors.muted,
+    textAlign: 'center',
+  },
+  statsRow: {
+    flexDirection: 'row',
+    backgroundColor: '#f7f6fb',
+    borderRadius: Radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+    justifyContent: 'space-around',
+    width: '100%',
+  },
+  statItem: { alignItems: 'center', gap: 2 },
+  statValue: { fontSize: 18, fontWeight: '800', color: Colors.ink },
+  statLabel: { fontSize: 12, color: Colors.muted, fontWeight: '600' },
+  statDivider: { width: 1, backgroundColor: Colors.line },
+  section: {
+    backgroundColor: Colors.white,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    padding: 16,
+    gap: 12,
+    ...Shadow.card,
+  },
+  sectionEditing: {
+    borderColor: Colors.lavender,
+    backgroundColor: Colors.lavenderLight,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionTitle: { fontFamily: Typography.fontFamily, fontSize: 16, fontWeight: '700', color: Colors.ink },
+  editLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
+  editLinkText: { fontFamily: Typography.fontFamily, fontSize: 13, fontWeight: '700', color: Colors.lavenderDark },
+  bodyText: { fontFamily: Typography.fontFamily, fontSize: 14, lineHeight: 22, color: Colors.ink },
+  inlineEditor: { gap: 12 },
+  textArea: {
+    borderWidth: 1.5,
+    borderColor: Colors.line,
+    borderRadius: Radius.md,
+    padding: 12,
+    fontSize: 13,
+    color: Colors.ink,
+    minHeight: 100,
+    backgroundColor: Colors.white,
+  },
+  textAreaMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  charCount: { fontFamily: Typography.fontFamily, fontSize: 12, color: Colors.muted },
+  tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  editorActions: { flexDirection: 'row', gap: 8, justifyContent: 'flex-end' },
+  cancelButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minHeight: 44,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  cancelText: { fontFamily: Typography.fontFamily, fontSize: 13, fontWeight: '600', color: Colors.muted },
+  saveButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minHeight: 44,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.lavenderDark,
+  },
+  saveText: { fontFamily: Typography.fontFamily, fontSize: 13, fontWeight: '700', color: Colors.white },
+  identityEditor: { gap: 12 },
+  inputField: { gap: 6 },
+  inputLabel: { fontFamily: Typography.fontFamily, fontSize: 13, fontWeight: '600', color: Colors.ink },
+  textInput: {
+    borderWidth: 1.5,
+    borderColor: Colors.line,
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
+    color: Colors.ink,
+    backgroundColor: Colors.white,
+  },
+  pickerHeading: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  pickerTitle: { fontSize: 13, fontWeight: '700', color: Colors.ink },
+  pickerSub: { fontSize: 12, color: Colors.muted, marginTop: 2 },
+  selectedCount: { fontSize: 12, fontWeight: '700', color: Colors.lavenderDark },
+  skillGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  skillChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 44,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  teachSelected: {
+    backgroundColor: Colors.lavenderLight,
+    borderColor: Colors.lavender,
+  },
+  learnSelected: {
+    backgroundColor: Colors.blueLight,
+    borderColor: Colors.blue,
+  },
+  skillChipText: { fontSize: 12, fontWeight: '600', color: Colors.muted },
+  teachChipText: { color: Colors.lavenderDark },
+  learnChipText: { color: Colors.blueDark },
+  pickerError: { fontSize: 12, color: Colors.danger },
+  availRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 44,
+  },
+  availIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: Colors.lavenderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  availInfo: { flex: 1 },
+  availValue: { fontFamily: Typography.fontFamily, fontSize: 14, color: Colors.muted, marginTop: 2 },
+  availEditor: { gap: 12 },
+  availTitle: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  availSub: { fontSize: 12, color: Colors.muted, marginTop: 2 },
+  suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  suggestion: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 44,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  suggestionActive: { backgroundColor: Colors.lavenderDark, borderColor: Colors.lavenderDark },
+  suggestionText: { fontSize: 12, fontWeight: '600', color: Colors.muted },
+  suggestionTextActive: { color: Colors.white },
+  logoutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: Radius.lg,
+    backgroundColor: '#fff5f5',
+    borderWidth: 1,
+    borderColor: '#fcdada',
+    marginTop: 8,
+  },
+  logoutText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.danger,
+  },
+});

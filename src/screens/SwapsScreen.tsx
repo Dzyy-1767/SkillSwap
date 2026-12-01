@@ -1,0 +1,905 @@
+/**
+ * Swaps screen - shows active swaps and incoming requests.
+ * Route: /(tabs)/swaps
+ */
+import { useState } from 'react';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
+import { students } from '@/constants/data';
+import { useAppContext } from '@/context/AppContext';
+import type { SwapRequest } from '@/constants/types';
+import { Icon } from '@/components/Icon';
+import { Tag } from '@/components/Tag';
+import { Toast } from '@/components/Toast';
+import { RatingModal } from '@/components/RatingModal';
+
+type Tab = 'Active' | 'Completed' | 'Requests';
+type MeetingMode = 'Offline' | 'Online';
+
+export default function SwapsScreen() {
+  const { requests, setRequests, toast, completeSwap, rateSwap } = useAppContext();
+  const [tab, setTab] = useState<Tab>('Active');
+  const [accepting, setAccepting] = useState<SwapRequest | null>(null);
+  const [meetingMode, setMeetingMode] = useState<MeetingMode | null>(null);
+  const [meetingDetail, setMeetingDetail] = useState('');
+  const [meetingError, setMeetingError] = useState('');
+  const [ratingTarget, setRatingTarget] = useState<SwapRequest | null>(null);
+  const [isCompleting, setIsCompleting] = useState(false);
+
+  const update = (id: number, status: 'Accepted' | 'Declined') =>
+    setRequests((items) =>
+      items.map((item) => (item.id === id ? { ...item, status } : item))
+    );
+
+  const visible = requests.filter((r) => {
+    if (tab === 'Requests') {
+      return r.direction === 'incoming' && r.status === 'Pending';
+    }
+    if (tab === 'Completed') {
+      return r.status === 'Completed';
+    }
+    return r.status === 'Accepted' || (r.direction === 'outgoing' && r.status === 'Pending');
+  });
+
+  const pendingRequestsCount = requests.filter(
+    (r) => r.direction === 'incoming' && r.status === 'Pending'
+  ).length;
+
+  const completedCount = requests.filter((r) => r.status === 'Completed').length;
+
+  const closeMeeting = () => {
+    setAccepting(null);
+    setMeetingMode(null);
+    setMeetingDetail('');
+    setMeetingError('');
+  };
+
+  const confirmMeeting = () => {
+    if (!accepting || !meetingMode) {
+      setMeetingError('Choose how you want to meet.');
+      return;
+    }
+    if (!meetingDetail.trim()) {
+      setMeetingError(
+        meetingMode === 'Offline'
+          ? 'Enter a meeting location.'
+          : 'Enter a Zoom or Google Meet link.'
+      );
+      return;
+    }
+    if (
+      meetingMode === 'Online' &&
+      !/^https?:\/\/.+/i.test(meetingDetail.trim())
+    ) {
+      setMeetingError('Enter a complete link starting with http:// or https://.');
+      return;
+    }
+    setRequests((items) =>
+      items.map((item) =>
+        item.id === accepting.id
+          ? {
+              ...item,
+              status: 'Accepted',
+              meetingMode,
+              meetingDetail: meetingDetail.trim(),
+              date: 'Schedule together',
+            }
+          : item
+      )
+    );
+    closeMeeting();
+    setTab('Active');
+  };
+
+  return (
+    <View style={styles.root}>
+      <SafeAreaView style={styles.safeTop} edges={['top']} />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <Text style={styles.eyebrow}>KEEP LEARNING</Text>
+          <Text style={styles.pageTitle}>My swaps</Text>
+        </View>
+
+        {/* Segmented control */}
+        <View style={styles.segmented}>
+          {(['Active', 'Completed', 'Requests'] as Tab[]).map((t) => {
+            const hasBadge =
+              (t === 'Requests' && pendingRequestsCount > 0) ||
+              (t === 'Completed' && completedCount > 0);
+            const badgeCount =
+              t === 'Requests' ? pendingRequestsCount : completedCount;
+
+            return (
+              <TouchableOpacity
+                key={t}
+                style={[styles.segment, tab === t && styles.segmentActive]}
+                onPress={() => setTab(t)}
+                activeOpacity={0.8}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tab === t }}
+              >
+                <Text style={[styles.segmentText, tab === t && styles.segmentTextActive]}>
+                  {t}
+                </Text>
+                {hasBadge && (
+                  <View style={[styles.segmentBadge, t === 'Completed' && styles.completedBadge]}>
+                    <Text style={styles.segmentBadgeText}>{badgeCount}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Swap cards */}
+        <View style={styles.cardList}>
+          {visible.map((request) => {
+            const student = students.find((s) => s.id === request.studentId)!;
+            return (
+              <View key={request.id} style={styles.swapCard}>
+                {/* Person row */}
+                <View style={styles.personRow}>
+                  <Image source={{ uri: student.image }} style={styles.avatar} />
+                  <View style={styles.personInfo}>
+                    <Text style={styles.personName}>{student.name}</Text>
+                    <Text style={styles.personSub}>
+                      {request.status === 'Completed'
+                        ? 'Sesi selesai'
+                        : request.direction === 'incoming'
+                        ? 'Wants to swap with you'
+                        : 'Your skill swap'}
+                    </Text>
+                  </View>
+                  <Tag
+                    tone={
+                      request.status === 'Accepted'
+                        ? 'blue'
+                        : request.status === 'Completed'
+                        ? 'green'
+                        : request.status === 'Declined'
+                        ? 'gray'
+                        : 'lavender'
+                    }
+                  >
+                    {request.status}
+                  </Tag>
+                </View>
+
+                {/* Exchange */}
+                <View style={styles.exchange}>
+                  <View style={styles.exchangeSide}>
+                    <Text style={styles.exchangeLabel}>YOU SHARE</Text>
+                    <Text style={styles.exchangeValue}>{request.give}</Text>
+                  </View>
+                  <View style={styles.exchangeIcon}>
+                    <Icon name="swap" size={17} color={Colors.lavenderDark} />
+                  </View>
+                  <View style={styles.exchangeSide}>
+                    <Text style={styles.exchangeLabel}>YOU LEARN</Text>
+                    <Text style={styles.exchangeValue}>{request.get}</Text>
+                  </View>
+                </View>
+
+                {/* Meeting summary (accepted with detail) */}
+                {request.status === 'Accepted' && request.meetingMode && (
+                  <View style={styles.meetingSummary}>
+                    <Icon
+                      name={request.meetingMode === 'Offline' ? 'mapPin' : 'video'}
+                      size={16}
+                      color={Colors.lavenderDark}
+                    />
+                    <View>
+                      <Text style={styles.meetingMode}>{request.meetingMode} session</Text>
+                      <Text style={styles.meetingDetail}>{request.meetingDetail}</Text>
+                    </View>
+                  </View>
+                )}
+
+                {/* Completed Swap Review / Rating Section */}
+                {request.status === 'Completed' && (
+                  <View style={styles.reviewBox}>
+                    {request.rating ? (
+                      <>
+                        <View style={styles.reviewHeader}>
+                          <View style={styles.starsDisplay}>
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <Icon
+                                key={star}
+                                name="star"
+                                size={15}
+                                color={star <= request.rating! ? '#f0b64d' : '#dbdbe5'}
+                              />
+                            ))}
+                            <Text style={styles.reviewScore}>{request.rating}.0</Text>
+                          </View>
+                          <TouchableOpacity
+                            style={styles.editRatingBtn}
+                            onPress={() => {
+                              setRatingTarget(request);
+                              setIsCompleting(false);
+                            }}
+                            hitSlop={8}
+                          >
+                            <Text style={styles.editRatingText}>Edit Rating</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        {request.review ? (
+                          <Text style={styles.reviewComment}>{`"${request.review}"`}</Text>
+                        ) : null}
+
+                        {request.feedbackTags && request.feedbackTags.length > 0 && (
+                          <View style={styles.reviewTagsRow}>
+                            {request.feedbackTags.map((tag) => (
+                              <View key={tag} style={styles.feedbackChip}>
+                                <Text style={styles.feedbackChipText}>{tag}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </>
+                    ) : (
+                      <View style={styles.unratedBox}>
+                        <Text style={styles.unratedText}>
+                          Sesi telah selesai. Belum memberikan rating.
+                        </Text>
+                        <TouchableOpacity
+                          style={styles.rateNowBtn}
+                          onPress={() => {
+                            setRatingTarget(request);
+                            setIsCompleting(false);
+                          }}
+                          activeOpacity={0.8}
+                        >
+                          <Icon name="star" size={14} color="#f0b64d" />
+                          <Text style={styles.rateNowText}>⭐ Beri Rating</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {/* Footer */}
+                <View style={styles.swapFooter}>
+                  <View style={styles.dateRow}>
+                    <Icon
+                      name={
+                        request.status === 'Accepted'
+                          ? 'calendar'
+                          : request.status === 'Completed'
+                          ? 'check'
+                          : 'clock'
+                      }
+                      size={14}
+                      color={request.status === 'Completed' ? '#2e7d4f' : Colors.muted}
+                    />
+                    <Text style={styles.dateText}>
+                      {request.status === 'Completed'
+                        ? `Selesai (${request.completedAt || request.date})`
+                        : request.date}
+                    </Text>
+                  </View>
+
+                  {/* Incoming pending actions */}
+                  {request.direction === 'incoming' && request.status === 'Pending' && (
+                    <View style={styles.actionButtons}>
+                      <TouchableOpacity
+                        style={styles.declineButton}
+                        onPress={() => update(request.id, 'Declined')}
+                      >
+                        <Text style={styles.declineText}>Decline</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.acceptButton}
+                        onPress={() => setAccepting(request)}
+                      >
+                        <Text style={styles.acceptText}>Accept</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+
+                  {/* Accepted status: Complete & Rate Button */}
+                  {request.status === 'Accepted' && (
+                    <TouchableOpacity
+                      style={styles.completeButton}
+                      onPress={() => {
+                        setRatingTarget(request);
+                        setIsCompleting(true);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Icon name="check" size={13} color={Colors.white} />
+                      <Text style={styles.completeText}>Selesaikan Swap</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            );
+          })}
+
+          {visible.length === 0 && (
+            <View style={styles.emptyState}>
+              <View style={styles.emptyIcon}>
+                <Icon name="swap" size={28} color={Colors.muted} />
+              </View>
+              <Text style={styles.emptyTitle}>
+                {tab === 'Requests'
+                  ? 'No incoming requests'
+                  : tab === 'Completed'
+                  ? 'No completed swaps yet'
+                  : 'No active swaps yet'}
+              </Text>
+              <Text style={styles.emptyBody}>
+                {tab === 'Requests'
+                  ? "You'll see swap requests from other students here."
+                  : tab === 'Completed'
+                  ? 'Swaps you finish will appear here along with your reviews and ratings.'
+                  : 'Start discovering students and send a swap request!'}
+              </Text>
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Meeting modal */}
+      {accepting && (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          onRequestClose={closeMeeting}
+          statusBarTranslucent
+        >
+          <KeyboardAvoidingView
+            style={styles.overlay}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <TouchableWithoutFeedback onPress={closeMeeting}>
+              <View style={StyleSheet.absoluteFill} />
+            </TouchableWithoutFeedback>
+
+            <View style={styles.modal}>
+              {/* Modal header */}
+              <View style={styles.modalHeader}>
+                <View style={styles.modalIcon}>
+                  <Icon name="swap" size={20} color={Colors.lavenderDark} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.eyebrow}>ACCEPT SKILL SWAP</Text>
+                  <Text style={styles.modalTitle}>How will you meet?</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.modalCloseButton}
+                  onPress={closeMeeting}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tutup pilihan cara bertemu"
+                >
+                  <Icon name="close" size={18} color={Colors.muted} />
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.modalIntro}>
+                Choose a learning format with{' '}
+                {students.find((s) => s.id === accepting.studentId)?.name} and add the session
+                details.
+              </Text>
+
+              {/* Mode options */}
+              <View style={styles.meetingOptions}>
+                <TouchableOpacity
+                  style={[styles.meetingOption, meetingMode === 'Offline' && styles.meetingOptionActive]}
+                  onPress={() => { setMeetingMode('Offline'); setMeetingDetail(''); setMeetingError(''); }}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.meetingOptionIcon}>
+                    <Icon name="mapPin" size={22} color={meetingMode === 'Offline' ? Colors.lavenderDark : Colors.muted} />
+                  </View>
+                  <Text style={styles.meetingOptionTitle}>Offline</Text>
+                  <Text style={styles.meetingOptionSub}>Meet at a campus location</Text>
+                  {meetingMode === 'Offline' && (
+                    <View style={styles.meetingCheck}>
+                      <Icon name="check" size={12} color={Colors.lavenderDark} />
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.meetingOption, meetingMode === 'Online' && styles.meetingOptionActive]}
+                  onPress={() => { setMeetingMode('Online'); setMeetingDetail(''); setMeetingError(''); }}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.meetingOptionIcon}>
+                    <Icon name="video" size={22} color={meetingMode === 'Online' ? Colors.lavenderDark : Colors.muted} />
+                  </View>
+                  <Text style={styles.meetingOptionTitle}>Online</Text>
+                  <Text style={styles.meetingOptionSub}>Meet by video call</Text>
+                  {meetingMode === 'Online' && (
+                    <View style={styles.meetingCheck}>
+                      <Icon name="check" size={12} color={Colors.lavenderDark} />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              {/* Detail input */}
+              {meetingMode && (
+                <View style={styles.meetingField}>
+                  <Text style={styles.fieldLabel}>
+                    {meetingMode === 'Offline' ? 'Meeting location' : 'Meeting link'}
+                  </Text>
+                  <View style={[styles.inputWrap, meetingError && styles.inputError]}>
+                    <Icon
+                      name={meetingMode === 'Offline' ? 'mapPin' : 'video'}
+                      size={17}
+                      color={Colors.muted}
+                    />
+                    <TextInput
+                      style={styles.meetingInput}
+                      value={meetingDetail}
+                      onChangeText={(v) => { setMeetingDetail(v); setMeetingError(''); }}
+                      placeholder={
+                        meetingMode === 'Offline'
+                          ? 'e.g. Main Library, Study Room 2'
+                          : 'https://meet.google.com/...'
+                      }
+                      placeholderTextColor={Colors.muted}
+                      autoFocus
+                      keyboardType={meetingMode === 'Online' ? 'url' : 'default'}
+                      autoCapitalize="none"
+                    />
+                  </View>
+                  <Text style={styles.fieldHint}>
+                    {meetingMode === 'Offline'
+                      ? 'Use a safe, public campus location.'
+                      : 'Add a Zoom or Google Meet invitation link.'}
+                  </Text>
+                </View>
+              )}
+
+              {meetingError ? (
+                <Text style={styles.meetingError}>{meetingError}</Text>
+              ) : null}
+
+              {/* Actions */}
+              <View style={styles.modalActions}>
+                <TouchableOpacity style={styles.declineButton} onPress={closeMeeting}>
+                  <Text style={styles.declineText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.acceptButton} onPress={confirmMeeting}>
+                  <Text style={styles.acceptText}>Confirm & accept</Text>
+                  <Icon name="arrow" size={15} color={Colors.white} />
+                </TouchableOpacity>
+              </View>
+
+              <SafeAreaView edges={['bottom']} />
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+      )}
+
+      {/* Rating & Completion Modal */}
+      <RatingModal
+        visible={!!ratingTarget}
+        swap={ratingTarget}
+        student={students.find((s) => s.id === ratingTarget?.studentId)}
+        onClose={() => {
+          setRatingTarget(null);
+          setIsCompleting(false);
+        }}
+        onSubmit={(rating, review, tags) => {
+          if (!ratingTarget) return;
+          if (isCompleting) {
+            completeSwap(ratingTarget.id, rating, review, tags);
+            setTab('Completed');
+          } else {
+            rateSwap(ratingTarget.id, rating, review, tags);
+          }
+          setRatingTarget(null);
+          setIsCompleting(false);
+        }}
+        onCompleteWithoutRating={
+          isCompleting
+            ? () => {
+                if (!ratingTarget) return;
+                completeSwap(ratingTarget.id);
+                setRatingTarget(null);
+                setIsCompleting(false);
+                setTab('Completed');
+              }
+            : undefined
+        }
+        isExistingRating={!isCompleting && !!ratingTarget?.rating}
+      />
+
+      {toast ? <Toast message={toast} /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: Colors.paper },
+  safeTop: { backgroundColor: Colors.paper },
+  scroll: { flex: 1 },
+  content: { padding: 20, paddingTop: 12, paddingBottom: 140 },
+  header: { marginBottom: 20 },
+  eyebrow: { fontFamily: Typography.fontFamily, fontSize: 12, fontWeight: '800', letterSpacing: 1.2, color: Colors.muted },
+  pageTitle: { fontFamily: Typography.fontFamily, fontSize: 28, fontWeight: '800', letterSpacing: -0.9, color: Colors.ink, marginTop: 4 },
+  segmented: {
+    flexDirection: 'row',
+    backgroundColor: Colors.gray,
+    borderRadius: Radius.lg,
+    padding: 3,
+    marginBottom: 20,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: Radius.md,
+    gap: 6,
+  },
+  segmentActive: {
+    backgroundColor: Colors.white,
+    ...Shadow.card,
+  },
+  segmentText: { fontFamily: Typography.fontFamily, fontSize: 14, fontWeight: '600', color: Colors.muted },
+  segmentTextActive: { color: Colors.ink, fontWeight: '700' },
+  segmentBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: Colors.lavenderDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBadgeText: { color: Colors.white, fontSize: 12, fontWeight: '800' },
+  cardList: { gap: 13 },
+  swapCard: {
+    backgroundColor: Colors.white,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    padding: 14,
+    gap: 12,
+    ...Shadow.card,
+  },
+  personRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: Colors.white,
+  },
+  personInfo: { flex: 1 },
+  personName: { fontFamily: Typography.fontFamily, fontSize: 15, fontWeight: '700', color: Colors.ink },
+  personSub: { fontFamily: Typography.fontFamily, fontSize: 12, color: Colors.muted, marginTop: 2 },
+  exchange: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.paper,
+    borderRadius: Radius.md,
+    padding: 12,
+    gap: 8,
+  },
+  exchangeSide: { flex: 1, gap: 4 },
+  exchangeLabel: { fontFamily: Typography.fontFamily, fontSize: 12, fontWeight: '800', letterSpacing: 1, color: Colors.muted },
+  exchangeValue: { fontFamily: Typography.fontFamily, fontSize: 14, fontWeight: '700', color: Colors.ink },
+  exchangeIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.lavenderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  meetingSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.blueLight,
+    borderRadius: Radius.md,
+    padding: 12,
+  },
+  meetingMode: { fontSize: 12, fontWeight: '800', letterSpacing: 1, color: Colors.muted },
+  meetingDetail: { fontSize: 12, fontWeight: '700', color: Colors.ink, marginTop: 2 },
+  swapFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dateText: { fontSize: 12, color: Colors.muted },
+  actionButtons: { flexDirection: 'row', gap: 8 },
+  declineButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  declineText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.muted,
+  },
+  acceptButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.ink,
+    backgroundColor: Colors.ink,
+  },
+  acceptText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.white,
+  },
+  emptyState: { alignItems: 'center', paddingVertical: 40, gap: 10 },
+  emptyIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Colors.gray,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: { fontFamily: Typography.fontFamily, fontSize: 18, fontWeight: '700', color: Colors.ink },
+  emptyBody: { fontFamily: Typography.fontFamily, fontSize: 13, color: Colors.muted, textAlign: 'center', paddingHorizontal: 20 },
+  // Meeting modal
+  overlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(33,34,45,0.5)',
+  },
+  modal: {
+    backgroundColor: Colors.paper,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 20,
+    gap: 16,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  modalIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: Colors.lavenderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: Colors.ink, marginTop: 3 },
+  modalIntro: { fontSize: 13, lineHeight: 20, color: Colors.muted },
+  meetingOptions: { flexDirection: 'row', gap: 10 },
+  meetingOption: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: Colors.line,
+    borderRadius: Radius.lg,
+    padding: 14,
+    gap: 6,
+    alignItems: 'center',
+    backgroundColor: Colors.white,
+    position: 'relative',
+  },
+  meetingOptionActive: {
+    borderColor: Colors.lavenderDark,
+    backgroundColor: Colors.lavenderLight,
+  },
+  meetingOptionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: Colors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  meetingOptionTitle: { fontSize: 13, fontWeight: '700', color: Colors.ink },
+  meetingOptionSub: { fontSize: 12, color: Colors.muted, textAlign: 'center' },
+  meetingCheck: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: Colors.lavenderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  meetingField: { gap: 6 },
+  fieldLabel: { fontSize: 12, fontWeight: '600', color: Colors.ink },
+  inputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1.5,
+    borderColor: Colors.line,
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    backgroundColor: Colors.paper,
+  },
+  inputError: { borderColor: '#f4845f' },
+  meetingInput: { flex: 1, fontSize: 14, color: Colors.ink },
+  fieldHint: { fontSize: 12, color: Colors.muted },
+  meetingError: { fontSize: 12, color: Colors.danger, fontWeight: '500' },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    justifyContent: 'flex-end',
+  },
+  completedBadge: {
+    backgroundColor: '#2e7d4f',
+  },
+  completeButton: {
+    backgroundColor: Colors.ink,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    minHeight: 44,
+    borderRadius: Radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  completeText: {
+    fontFamily: Typography.fontFamily,
+    color: Colors.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  reviewBox: {
+    backgroundColor: '#fbfaff',
+    borderRadius: Radius.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#eceaff',
+    gap: 8,
+    marginTop: 2,
+  },
+  reviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  starsDisplay: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  reviewScore: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.goldDark,
+    marginLeft: 4,
+  },
+  editRatingBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  editRatingText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.lavenderDark,
+  },
+  reviewComment: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontStyle: 'italic',
+    color: Colors.ink,
+    lineHeight: 17,
+  },
+  reviewTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  feedbackChip: {
+    backgroundColor: Colors.lavenderLight,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: Radius.full,
+  },
+  feedbackChipText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.lavenderDark,
+  },
+  unratedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  unratedText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    color: Colors.muted,
+    flex: 1,
+  },
+  rateNowBtn: {
+    backgroundColor: '#fff9ea',
+    borderWidth: 1,
+    borderColor: '#f9e3a3',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    minHeight: 44,
+    borderRadius: Radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  rateNowText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.goldDark,
+  },
+  rateButton: {
+    backgroundColor: '#fff9ea',
+    borderWidth: 1,
+    borderColor: '#f9e3a3',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    minHeight: 44,
+    borderRadius: Radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  rateButtonText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.goldDark,
+  },
+});

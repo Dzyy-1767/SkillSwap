@@ -1,56 +1,163 @@
-# Welcome to your Expo app 👋
+# SkillSwap 🔄
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+SkillSwap adalah aplikasi mobile peer-to-peer skill exchange berbasis **Expo (React Native)** dan **Supabase**. Aplikasi ini memungkinkan mahasiswa saling bertukar keahlian tanpa biaya (misal: bertukar skill pemrograman dengan fotografi, bahasa asing dengan desain grafis).
 
-## Get started
+---
 
-1. Install dependencies
+## 🛠️ Tech Stack
 
-   ```bash
-   npm install
-   ```
+- **Framework:** [Expo SDK 58](https://docs.expo.dev/) (React Native 0.88, React 19)
+- **Routing:** [Expo Router v58](https://docs.expo.dev/router/introduction/) (File-based navigation)
+- **Backend & Auth:** [Supabase](https://supabase.com/) (`@supabase/supabase-js`)
+- **Secure Storage:** `expo-secure-store` dengan fallback AES encryption
+- **Icons & Graphics:** `react-native-svg`
+- **Language:** TypeScript 6 (Strict Type Checking)
+- **State Management:** Modular React Contexts (`AuthContext`, `SwapContext`, `UIContext`)
 
-2. Start the app
+---
 
-   ```bash
-   npx expo start
-   ```
+## 📂 Struktur Proyek
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+src/
+├── app/                  # Route-only: file navigasi Expo Router
+│   ├── _layout.tsx       # Root layout & providers
+│   ├── index.tsx         # Splash / route switcher
+│   ├── auth.tsx          # Halaman auth
+│   ├── login.tsx         # Halaman login
+│   ├── register.tsx      # Halaman register
+│   └── (tabs)/           # Tab bottom navigation
+│       ├── _layout.tsx   # Konfigurasi tab bar
+│       ├── index.tsx     # Route Home -> HomeScreen
+│       ├── discover.tsx  # Route Discover -> DiscoverScreen
+│       ├── swaps.tsx     # Route Swaps -> SwapsScreen
+│       └── profile.tsx   # Route Profile -> ProfileScreen
+│
+├── screens/              # Implementasi layar UI sesungguhnya
+│   ├── HomeScreen.tsx
+│   ├── DiscoverScreen.tsx
+│   ├── SwapsScreen.tsx
+│   └── ProfileScreen.tsx
+│
+├── components/           # Komponen UI modular
+│   ├── ui/               # Atomik & reusable (PageHeader, ScreenLayout, IconButton, EmptyState)
+│   ├── swap/             # Komponen domain swap (StudentCard, ProfileSheet, SwapCard)
+│   ├── profile/          # Komponen sub-fitur profil (ProfileHeroCard, SkillPicker, EditorActions)
+│   ├── notifications/    # Komponen panel notifikasi
+│   └── ...
+│
+├── context/              # Modular React Contexts (Auth, Swap, UI)
+├── hooks/                # Custom hooks (useProfile, useSwapActions, useNotifications)
+├── services/             # Integrasi Supabase, auth, profil, dan swap service
+├── constants/            # Design tokens (theme), types, dan katalog data
+│   └── mock/             # Data mock terisolasi
+└── utils/                # Helper validasi dan format tanggal
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+---
 
-### Other setup steps
+## 🚀 Memulai Pengembangan
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+### 1. Prasyarat
+- [Node.js](https://nodejs.org/) (versi LTS terbaru)
+- Aplikasi [Expo Go](https://expo.dev/go) di perangkat mobile, atau emulator Android/iOS
 
-## Learn more
+### 2. Instalasi Dependensi
+```bash
+npm install
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+### 3. Konfigurasi Environment Variables
+Salin file `.env.example` menjadi `.env` dan masukkan konfigurasi Supabase Anda:
+```bash
+cp .env.example .env
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Isi variabel berikut di `.env`:
+```env
+EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+```
 
-## Join the community
+### 4. Menjalankan Aplikasi
+```bash
+# Jalankan Expo dev server
+npm start
 
-Join our community of developers creating universal apps.
+# Atau jalankan langsung untuk platform tertentu:
+npm run android   # Android
+npm run ios       # iOS
+npm run web       # Web
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+### 5. Linting & Typecheck
+```bash
+# Typecheck TypeScript
+npm run typecheck
+
+# Linting ESLint
+npm run lint
+```
+
+---
+
+## Week 1
+
+### Ringkasan
+
+- Membangun aplikasi mobile SkillSwap dengan Expo, React Native, TypeScript, dan Expo Router.
+- Menambahkan layar autentikasi, Home, Discover, Swaps, dan Profile dengan komponen yang dapat digunakan kembali.
+- Menyesuaikan layout agar tetap terbaca pada layar kecil dan membatasi lebar tampilan pada layar besar.
+- Memperbaiki keterbacaan teks, kontras warna, label aksesibilitas, dan target sentuh minimum 44 px pada kontrol utama.
+
+### Validasi
+
+Pemeriksaan berikut berhasil dijalankan:
+
+```bash
+npm run lint
+npm run typecheck
+npx expo export --platform web
+npx expo export --platform android
+```
+
+Preview web pada lebar 320 px dan 768 px tidak menunjukkan horizontal overflow. Pengujian langsung di Expo Go atau perangkat fisik masih perlu dilakukan.
+
+### Push ke branch Week 1
+
+Nama branch:
+
+```text
+waode-sinta-nur-dzakiyyah
+```
+
+Pesan commit yang disarankan:
+
+```text
+Week1: UI mobile, responsif, dan aksesibilitas
+```
+
+Jalankan dari root repository. Jika branch belum ada, buat dengan `git switch -c`; jika sudah ada, gunakan `git switch`:
+
+```bash
+git switch -c waode-sinta-nur-dzakiyyah
+git status --short
+git add .
+git diff --cached --stat
+git diff --cached
+git commit -m "Week1: UI mobile, responsif, dan aksesibilitas"
+```
+
+Periksa hasil `git diff --cached` sebelum commit dan pastikan tidak ada file rahasia. File `.env` diabaikan oleh Git; jangan paksa menambahkannya.
+
+Remote belum dikonfigurasi pada repository ini. Jika repository GitHub belum terdaftar sebagai `origin`, tambahkan URL repository Anda:
+
+```bash
+git remote add origin https://github.com/<username>/<repository>.git
+```
+
+Lalu push branch dan atur upstream:
+
+```bash
+git push -u origin waode-sinta-nur-dzakiyyah
+```

@@ -1,65 +1,99 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
- */
-
-import '@/global.css';
-
 import { Platform } from 'react-native';
 
+/**
+ * Shared theme tokens matching the prototype's CSS custom properties.
+ */
 export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-  },
-  dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-  },
-} as const;
+  ink: '#21222d',
+  lavender: '#958ce8',
+  lavenderLight: '#eeecff',
+  lavenderDark: '#665cbe',
+  blue: '#acd1fd',
+  blueLight: '#eaf4ff',
+  blueDark: '#42739f',
+  gray: '#dbdbe5',
+  paper: '#faf9f7',
+  white: '#ffffff',
+  muted: '#666773',
+  danger: '#b43e48',
+  goldDark: '#8a6000',
+  line: '#e8e7ec',
+  background: '#eeedf2',
+  green: '#65bf92',
+  yellow: '#f0b64d',
+  peach: '#f4845f',
+  mint: '#34c98e',
+};
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
-
-export const Fonts = Platform.select({
-  ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
-  },
-  web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
-  },
+const fontStack = Platform.select({
+  web: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+  default: undefined,
 });
 
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
-} as const;
+export const Typography = {
+  fontFamily: fontStack,
+  eyebrow: {
+    fontFamily: fontStack,
+    fontSize: 12,
+    letterSpacing: 1.3,
+    fontWeight: '800' as const,
+    color: Colors.muted,
+  },
+  title: {
+    fontFamily: fontStack,
+    fontSize: 27,
+    letterSpacing: -0.9,
+    fontWeight: '800' as const,
+    color: Colors.ink,
+  },
+  sectionTitle: {
+    fontFamily: fontStack,
+    fontSize: 20,
+    letterSpacing: -0.45,
+    fontWeight: '700' as const,
+    color: Colors.ink,
+  },
+  body: {
+    fontFamily: fontStack,
+    fontSize: 13,
+    lineHeight: 20,
+    color: Colors.ink,
+  },
+  small: {
+    fontFamily: fontStack,
+    fontSize: 12,
+    color: Colors.muted,
+  },
+};
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const Radius = {
+  sm: 12,
+  md: 16,
+  lg: 20,
+  xl: 26,
+  full: 99,
+};
+
+export const Shadow = {
+  card: {
+    shadowColor: '#21222d',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.035,
+    shadowRadius: 14,
+    elevation: 2,
+  },
+  button: {
+    shadowColor: '#21222d',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 3,
+  },
+  shell: {
+    shadowColor: '#21222d',
+    shadowOffset: { width: 0, height: 22 },
+    shadowOpacity: 0.18,
+    shadowRadius: 70,
+    elevation: 10,
+  },
+};
