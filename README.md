@@ -168,3 +168,7 @@ Sprint 2 berfokus pada menghubungkan Discover dan siklus pertukaran skill ke Sup
 ## Implementasi Sprint 3
 
 Sprint 3 mencakup chat real-time, notifikasi in-app, ringkasan rating publik, dan jadwal swap yang dapat ditambahkan ke kalender perangkat. Lihat [panduan Sprint 3](./docs/sprint-03-chat-calendar-notifications-ratings.md) untuk urutan migrasi Supabase, batasan development build, dan langkah pengujian.
+
+## Week 4 — REST API
+
+Integrasi API memakai REST API Supabase melalui `@supabase/supabase-js`, dengan DTO dan pemetaan data pada service serta UI dinamis untuk loading/error/data. Lihat [panduan Week 4](./docs/week-04-rest-api-integration.md) untuk endpoint, metode HTTP, contoh JSON, dan checklist uji Expo Go.
