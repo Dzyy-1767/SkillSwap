@@ -24,8 +24,22 @@ import { Toast } from '@/components/Toast';
 type EditSection = 'identity' | 'bio' | 'teaches' | 'learns' | 'availability' | null;
 
 export default function ProfileScreen() {
-  const { profile, setProfile, toast, logout } = useAppContext();
+  const {
+    profile,
+    profileRating,
+    profileRatingLoading,
+    profileRatingError,
+    profileLoading,
+    profileError,
+    reloadProfile,
+    requests,
+    saveProfile,
+    showToast,
+    toast,
+    logout,
+  } = useAppContext();
   const [editing, setEditing] = useState<EditSection>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile.name);
   const [majorDraft, setMajorDraft] = useState(profile.major);
   const [yearDraft, setYearDraft] = useState(profile.year);
@@ -35,6 +49,7 @@ export default function ProfileScreen() {
   const [learnDraft, setLearnDraft] = useState<string[]>(profile.learns);
 
   const startEditing = (section: NonNullable<EditSection>) => {
+    if (profileLoading || isSaving) return;
     setNameDraft(profile.name);
     setMajorDraft(profile.major);
     setYearDraft(profile.year);
@@ -45,30 +60,48 @@ export default function ProfileScreen() {
     setEditing(section);
   };
 
-  const saveEditing = () => {
-    if (editing === 'teaches' && !teachDraft.length) return;
-    if (editing === 'learns' && !learnDraft.length) return;
-    if (editing === 'identity' && nameDraft.trim() && majorDraft.trim() && yearDraft.trim()) {
-      setProfile((p) => ({
-        ...p,
-        name: nameDraft.trim(),
-        major: majorDraft.trim(),
-        year: yearDraft.trim(),
-      }));
+  const saveEditing = async () => {
+    if (!editing || isSaving) return;
+    let updated = profile;
+    if (editing === 'identity') {
+      const name = nameDraft.trim();
+      const major = majorDraft.trim();
+      const year = yearDraft.trim();
+      if (name.length < 2 || name.length > 80 || major.length > 120 || year.length > 40) {
+        showToast('Periksa nama, jurusan, dan tahun studi sebelum menyimpan.');
+        return;
+      }
+      updated = { ...profile, name, major, year };
+    } else if (editing === 'bio') {
+      if (bioDraft.trim().length > 1000) {
+        showToast('Bio maksimal 1000 karakter.');
+        return;
+      }
+      updated = { ...profile, bio: bioDraft.trim() };
+    } else if (editing === 'availability') {
+      if (availDraft.trim().length > 240) {
+        showToast('Jadwal ketersediaan maksimal 240 karakter.');
+        return;
+      }
+      updated = { ...profile, availability: availDraft.trim() };
+    } else if (editing === 'teaches') {
+      if (!teachDraft.length) {
+        showToast('Pilih minimal satu skill yang bisa diajarkan.');
+        return;
+      }
+      updated = { ...profile, teaches: teachDraft };
+    } else if (editing === 'learns') {
+      if (!learnDraft.length) {
+        showToast('Pilih minimal satu skill yang ingin dipelajari.');
+        return;
+      }
+      updated = { ...profile, learns: learnDraft };
     }
-    if (editing === 'bio' && bioDraft.trim()) {
-      setProfile((p) => ({ ...p, bio: bioDraft.trim() }));
-    }
-    if (editing === 'availability' && availDraft.trim()) {
-      setProfile((p) => ({ ...p, availability: availDraft.trim() }));
-    }
-    if (editing === 'teaches' && teachDraft.length) {
-      setProfile((p) => ({ ...p, teaches: teachDraft }));
-    }
-    if (editing === 'learns' && learnDraft.length) {
-      setProfile((p) => ({ ...p, learns: learnDraft }));
-    }
-    setEditing(null);
+
+    setIsSaving(true);
+    const saved = await saveProfile(updated);
+    setIsSaving(false);
+    if (saved) setEditing(null);
   };
 
   const toggleSkill = (section: 'teaches' | 'learns', skill: string) => {
@@ -83,10 +116,17 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleLogout = () => {
-    logout();
-    router.replace('/login');
+  const handleLogout = async () => {
+    try {
+      await logout();
+      router.replace('/login');
+    } catch {
+      showToast('Logout gagal. Periksa koneksi lalu coba lagi.');
+    }
   };
+
+  const completedSwapCount = requests.filter((request) => request.status === 'Completed').length;
+  const skillCount = profile.teaches.length + profile.learns.length;
 
   return (
     <View style={styles.root}>
@@ -96,6 +136,18 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        {profileLoading && (
+          <Text style={styles.profileNotice}>Memuat profil dari Supabase...</Text>
+        )}
+        {profileError && (
+          <TouchableOpacity
+            style={styles.profileError}
+            onPress={() => { void reloadProfile(); }}
+            accessibilityRole="button"
+          >
+            <Text style={styles.profileErrorText}>{profileError} Ketuk untuk mencoba lagi.</Text>
+          </TouchableOpacity>
+        )}
         {/* Header */}
         <View style={styles.header}>
           <View>
@@ -120,7 +172,15 @@ export default function ProfileScreen() {
           </View>
           <View style={styles.profileIdentity}>
             <View style={styles.ownAvatarWrap}>
-              <Image source={{ uri: profile.image }} style={styles.ownAvatar} />
+              {profile.image ? (
+                <Image source={{ uri: profile.image }} style={styles.ownAvatar} />
+              ) : (
+                <View style={[styles.ownAvatar, styles.avatarPlaceholder]}>
+                  <Text style={styles.avatarInitial}>
+                    {profile.name.slice(0, 1).toUpperCase() || '?'}
+                  </Text>
+                </View>
+              )}
               <View style={styles.avatarEditBadge}>
                 <Icon name="edit" size={12} color={Colors.lavenderDark} />
               </View>
@@ -166,20 +226,31 @@ export default function ProfileScreen() {
 
             <View style={styles.statsRow}>
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>4.9</Text>
-                <Text style={styles.statLabel}>Rating</Text>
+                <Text style={styles.statValue}>
+                  {profileRatingLoading
+                    ? '…'
+                    : profileRating?.average === null || profileRating?.average === undefined
+                      ? '—'
+                      : profileRating.average.toFixed(1)}
+                </Text>
+                <Text style={styles.statLabel}>
+                  {profileRating?.count ? `Rating · ${profileRating.count}` : 'Rating'}
+                </Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>14</Text>
+                <Text style={styles.statValue}>{completedSwapCount}</Text>
                 <Text style={styles.statLabel}>Swaps</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>6</Text>
+                <Text style={styles.statValue}>{skillCount}</Text>
                 <Text style={styles.statLabel}>Skills</Text>
               </View>
             </View>
+            {profileRatingError && (
+              <Text style={styles.profileNotice}>{profileRatingError}</Text>
+            )}
           </View>
         </View>
 
@@ -434,6 +505,25 @@ const styles = StyleSheet.create({
   safeTop: { backgroundColor: Colors.paper },
   scroll: { flex: 1 },
   content: { padding: 20, paddingTop: 12, paddingBottom: 140, gap: 14 },
+  profileNotice: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    color: Colors.muted,
+    textAlign: 'center',
+  },
+  profileError: {
+    padding: 12,
+    borderRadius: Radius.md,
+    backgroundColor: '#fff5f5',
+    borderWidth: 1,
+    borderColor: '#fcdada',
+  },
+  profileErrorText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    color: Colors.danger,
+    textAlign: 'center',
+  },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   eyebrow: { fontFamily: Typography.fontFamily, fontSize: 12, fontWeight: '800', letterSpacing: 1.2, color: Colors.muted },
   pageTitle: { fontFamily: Typography.fontFamily, fontSize: 28, fontWeight: '800', letterSpacing: -0.9, color: Colors.ink, marginTop: 4 },
@@ -484,6 +574,16 @@ const styles = StyleSheet.create({
     borderColor: Colors.white,
     backgroundColor: Colors.gray,
     ...Shadow.card,
+  },
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitial: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 32,
+    fontWeight: '800',
+    color: Colors.lavenderDark,
   },
   avatarEditBadge: {
     position: 'absolute',

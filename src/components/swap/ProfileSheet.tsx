@@ -142,30 +142,49 @@ export function ProfileSheet({ student, onClose, onRequest }: ProfileSheetProps)
             <View style={styles.body}>
               {/* Avatar overlapping bottom of cover */}
               <View style={styles.avatarWrap}>
-                <Image source={{ uri: student.image }} style={styles.avatar} />
-                <View style={styles.onlineDot} />
+                {student.image ? (
+                  <Image source={{ uri: student.image }} style={styles.avatar} />
+                ) : (
+                  <View style={[styles.avatar, styles.avatarPlaceholder]}>
+                    <Text style={styles.avatarInitial}>
+                      {student.name.slice(0, 1).toUpperCase() || '?'}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               {/* Identity */}
               <Text style={styles.name} accessibilityRole="header">{student.name}</Text>
               <Text style={styles.subtitle}>
-                {student.major} · {student.year}
+                {[student.major, student.year].filter(Boolean).join(' · ') || 'Mahasiswa'}
               </Text>
 
               {/* Stats row: rating & completed swaps */}
-              <View style={styles.statsRow}>
-                <View style={styles.ratingBadge}>
-                  <Icon name="star" size={14} color="#f0b64d" />
-                  <Text style={styles.ratingText}>{student.rating} rating</Text>
+              {(student.rating || student.ratingCount !== undefined || student.sessions !== undefined) && (
+                <View style={styles.statsRow}>
+                  {student.rating && (
+                    <View style={styles.ratingBadge}>
+                      <Icon name="star" size={14} color="#f0b64d" />
+                      <Text style={styles.ratingText}>{student.rating}</Text>
+                    </View>
+                  )}
+                  {student.rating && (student.ratingCount !== undefined || student.sessions !== undefined) && (
+                    <Text style={styles.statDot}>·</Text>
+                  )}
+                  {student.ratingCount !== undefined ? (
+                    <Text style={styles.sessionsText}>
+                      {student.ratingCount} ratings
+                    </Text>
+                  ) : student.sessions !== undefined && (
+                    <Text style={styles.sessionsText}>
+                      {student.sessions} completed swaps
+                    </Text>
+                  )}
                 </View>
-                <Text style={styles.statDot}>·</Text>
-                <Text style={styles.sessionsText}>
-                  {student.sessions} completed swaps
-                </Text>
-              </View>
+              )}
 
               {/* Bio */}
-              <Text style={styles.bio}>{student.bio}</Text>
+              <Text style={styles.bio}>{student.bio || 'Belum ada bio.'}</Text>
 
               {/* Skill Grid */}
               <View style={styles.skillGrid}>
@@ -199,7 +218,9 @@ export function ProfileSheet({ student, onClose, onRequest }: ProfileSheetProps)
                 </View>
                 <View style={styles.availInfo}>
                   <Text style={styles.availLabel}>USUALLY AVAILABLE</Text>
-                  <Text style={styles.availValue}>{student.availability}</Text>
+                  <Text style={styles.availValue}>
+                    {student.availability || 'Belum diatur'}
+                  </Text>
                 </View>
               </View>
 
@@ -318,16 +339,15 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.gray,
     ...Shadow.card,
   },
-  onlineDot: {
-    position: 'absolute',
-    right: 2,
-    bottom: 2,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: Colors.green,
-    borderWidth: 2.5,
-    borderColor: Colors.white,
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitial: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 30,
+    fontWeight: '800',
+    color: Colors.lavenderDark,
   },
   name: {
     fontFamily: Typography.fontFamily,

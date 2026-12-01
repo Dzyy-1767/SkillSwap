@@ -29,12 +29,13 @@ export const profileService = {
     const { data: authData, error: authError } = await client.auth.getUser();
     if (authError || !authData.user) throw authError ?? new Error('Session expired');
     const userId = authData.user.id;
-    const { error } = await client.from('profiles').update({
+    const { data: updatedProfile, error } = await client.from('profiles').update({
       full_name: profile.name.trim(), major: profile.major.trim(),
       academic_year: profile.year.trim(), avatar_url: profile.image || null,
       availability: profile.availability.trim(), bio: profile.bio.trim(),
-    }).eq('id', userId);
+    }).eq('id', userId).select('id').maybeSingle();
     if (error) throw error;
+    if (!updatedProfile) throw new Error('Profile record is missing for the signed-in user');
 
     const { error: deleteError } = await client.from('profile_skills').delete().eq('user_id', userId);
     if (deleteError) throw deleteError;

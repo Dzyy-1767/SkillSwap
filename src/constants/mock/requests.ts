@@ -2,8 +2,8 @@ import type { SwapRequest } from '@/constants/types';
 
 export const initialRequests: SwapRequest[] = [
   {
-    id: 1,
-    studentId: 2,
+    id: 'mock-request-1',
+    studentId: 'mock-student-2',
     direction: 'incoming',
     give: 'Guitar basics',
     get: 'Portrait photography',
@@ -11,8 +11,8 @@ export const initialRequests: SwapRequest[] = [
     date: 'Today',
   },
   {
-    id: 2,
-    studentId: 3,
+    id: 'mock-request-2',
+    studentId: 'mock-student-3',
     direction: 'outgoing',
     give: 'Figma',
     get: 'Conversational Spanish',
@@ -20,8 +20,8 @@ export const initialRequests: SwapRequest[] = [
     date: 'Tomorrow, 3:00 PM',
   },
   {
-    id: 3,
-    studentId: 1,
+    id: 'mock-request-3',
+    studentId: 'mock-student-1',
     direction: 'outgoing',
     give: 'Guitar basics',
     get: 'Python',
@@ -29,8 +29,8 @@ export const initialRequests: SwapRequest[] = [
     date: 'Sent Monday',
   },
   {
-    id: 4,
-    studentId: 5,
+    id: 'mock-request-4',
+    studentId: 'mock-student-5',
     direction: 'outgoing',
     give: 'Presentation design',
     get: 'Illustration',

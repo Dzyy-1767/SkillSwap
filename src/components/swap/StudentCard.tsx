@@ -20,11 +20,16 @@ export function StudentCard({ student, onView, featured = false }: StudentCardPr
       {/* Top row: avatar + summary */}
       <View style={styles.cardTop}>
         <View style={styles.avatarWrap}>
-          <Image
-            source={{ uri: student.image }}
-            style={featured ? styles.avatarLg : styles.avatarMd}
-          />
-          <View style={styles.onlineDot} />
+          {student.image ? (
+            <Image
+              source={{ uri: student.image }}
+              style={featured ? styles.avatarLg : styles.avatarMd}
+            />
+          ) : (
+            <View style={[featured ? styles.avatarLg : styles.avatarMd, styles.avatarPlaceholder]}>
+              <Text style={styles.avatarInitial}>{student.name.slice(0, 1).toUpperCase() || '?'}</Text>
+            </View>
+          )}
         </View>
         <View style={styles.summary}>
           <View style={styles.nameRow}>
@@ -39,11 +44,21 @@ export function StudentCard({ student, onView, featured = false }: StudentCardPr
           <Text style={styles.meta} numberOfLines={2}>
             {student.major} · {student.year}
           </Text>
-          <View style={styles.ratingRow}>
-            <Icon name="star" size={13} color="#f0b64d" />
-            <Text style={styles.ratingText}>{student.rating}</Text>
-            <Text style={styles.sessionsText}>· {student.sessions} swaps</Text>
-          </View>
+          {(student.rating || student.ratingCount !== undefined || student.sessions !== undefined) && (
+            <View style={styles.ratingRow}>
+              {student.rating && <Icon name="star" size={13} color="#f0b64d" />}
+              {student.rating && <Text style={styles.ratingText}>{student.rating}</Text>}
+              {student.ratingCount !== undefined ? (
+                <Text style={styles.sessionsText}>
+                  {student.rating ? '· ' : ''}{student.ratingCount} ratings
+                </Text>
+              ) : student.sessions !== undefined && (
+                <Text style={styles.sessionsText}>
+                  {student.rating ? '· ' : ''}{student.sessions} swaps
+                </Text>
+              )}
+            </View>
+          )}
         </View>
       </View>
 
@@ -126,16 +141,15 @@ const styles = StyleSheet.create({
     borderColor: Colors.white,
     backgroundColor: Colors.gray,
   },
-  onlineDot: {
-    position: 'absolute',
-    width: 12,
-    height: 12,
-    backgroundColor: Colors.green,
-    borderWidth: 2,
-    borderColor: Colors.white,
-    borderRadius: 6,
-    right: 0,
-    bottom: 2,
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitial: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 22,
+    fontWeight: '800',
+    color: Colors.lavenderDark,
   },
   summary: {
     flex: 1,

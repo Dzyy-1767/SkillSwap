@@ -33,7 +33,16 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "SkillSwap uses calendar access to add your swap sessions.",
+          "writeOnlyAccess": true,
+          "writeOnlyCalendarPermission": "Allow SkillSwap to add swap sessions to your calendar."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

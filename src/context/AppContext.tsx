@@ -1,68 +1,116 @@
 /**
- * AppContext - global state shared across all screens.
- * Manages: swap requests, user profile, selected student, and toast.
+ * AppContext - shared app state backed by the signed-in Supabase user.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { initialRequests } from '@/constants/data';
 import type { Student, SwapRequest, UserProfile } from '@/constants/types';
+import { useProfile } from '@/hooks/useProfile';
 import { authService, type AuthUser } from '@/services/authService';
+import { discoveryService } from '@/services/discoveryService';
+import { ratingService, type PublicRatingSummary } from '@/services/ratingService';
 import { observeAuthAppState } from '@/services/supabase';
+import { swapService } from '@/services/swapService';
+
+type MeetingMode = 'Offline' | 'Online';
 
 type AppContextValue = {
   requests: SwapRequest[];
-  setRequests: React.Dispatch<React.SetStateAction<SwapRequest[]>>;
+  swapPartners: Record<string, Student>;
+  students: Student[];
   profile: UserProfile;
-  setProfile: React.Dispatch<React.SetStateAction<UserProfile>>;
+  profileRating: PublicRatingSummary | null;
+  profileRatingLoading: boolean;
+  profileRatingError: string | null;
   selected: Student | null;
-  setSelected: (s: Student | null) => void;
+  setSelected: (student: Student | null) => void;
   toast: string;
   showToast: (message: string) => void;
-  submitRequest: (student: Student) => void;
-  isAuthenticated: boolean;
-  isLoading: boolean;
-  authUser: AuthUser | null;
-  logout: () => Promise<void>;
+  submitRequest: (student: Student) => Promise<boolean>;
+  respondToRequest: (
+    id: string,
+    status: 'accepted' | 'declined',
+    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
+  ) => Promise<boolean>;
+  cancelRequest: (id: string) => Promise<boolean>;
   completeSwap: (
-    id: number,
+    id: string,
     rating?: number,
     review?: string,
     feedbackTags?: string[]
-  ) => void;
+  ) => Promise<boolean>;
   rateSwap: (
-    id: number,
+    id: string,
     rating: number,
     review?: string,
     feedbackTags?: string[]
-  ) => void;
-};
-
-const emptyProfile: UserProfile = {
-  name: '', major: '', year: '', image: '', availability: '', bio: '', teaches: [], learns: [],
+  ) => Promise<boolean>;
+  saveProfile: (profile: UserProfile) => Promise<boolean>;
+  reloadProfile: () => Promise<void>;
+  reloadDiscover: () => Promise<boolean>;
+  reloadSwaps: () => Promise<boolean>;
+  refreshProfileRating: () => Promise<void>;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  authUser: AuthUser | null;
+  profileLoading: boolean;
+  profileError: string | null;
+  discoverLoading: boolean;
+  discoverError: string | null;
+  swapsLoading: boolean;
+  swapsError: string | null;
+  logout: () => Promise<void>;
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+function getSwapFailureMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.includes('pending request already exists')) {
+    return 'Permintaan swap untuk mahasiswa ini masih menunggu jawaban.';
+  }
+  return fallback;
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const authUserId = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const isAuthenticated = Boolean(authUser);
-  const [requests, setRequests] = useState<SwapRequest[]>(initialRequests);
+  const [requests, setRequests] = useState<SwapRequest[]>([]);
+  const [swapPartners, setSwapPartners] = useState<Record<string, Student>>({});
+  const [students, setStudents] = useState<Student[]>([]);
+  const [profileRating, setProfileRating] = useState<PublicRatingSummary | null>(null);
+  const [profileRatingLoading, setProfileRatingLoading] = useState(false);
+  const [profileRatingError, setProfileRatingError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Student | null>(null);
   const [toast, setToast] = useState('');
+  const [discoverLoading, setDiscoverLoading] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [swapsLoading, setSwapsLoading] = useState(false);
+  const [swapsError, setSwapsError] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const [profile, setProfile] = useState<UserProfile>({
-    name: '', major: '', year: '', image: '', availability: '', bio: '', teaches: [], learns: [],
-  });
+  const {
+    profile,
+    isLoading: profileLoading,
+    error: profileError,
+    saveProfile: saveProfileToSupabase,
+    reload: reloadProfile,
+  } = useProfile(authUser?.id);
+  const isAuthenticated = Boolean(authUser);
+  const userId = authUser?.id ?? null;
 
   const applyAuthUser = useCallback((user: AuthUser | null) => {
     const nextId = user?.id ?? null;
     if (authUserId.current !== nextId) {
       authUserId.current = nextId;
-      setProfile(emptyProfile);
-      setRequests(initialRequests);
+      setRequests([]);
+      setSwapPartners({});
+      setStudents([]);
       setSelected(null);
+      setDiscoverError(null);
+      setSwapsError(null);
+      setDiscoverLoading(Boolean(nextId));
+      setSwapsLoading(Boolean(nextId));
+      setProfileRating(null);
+      setProfileRatingLoading(Boolean(nextId));
+      setProfileRatingError(null);
     }
     setAuthUser(user);
   }, []);
@@ -87,107 +135,307 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toastTimer.current = setTimeout(() => setToast(''), duration);
   }, []);
 
+  const fetchDiscover = useCallback(async () => {
+    if (!userId) return [];
+    return discoveryService.listDiscoverableStudents(userId, profile);
+  }, [profile, userId]);
+
+  const fetchProfileRating = useCallback(async () => {
+    if (!userId) return null;
+    return ratingService.getPublicSummary(userId);
+  }, [userId]);
+
+  const refreshProfileRating = useCallback(async () => {
+    if (!userId) return;
+    setProfileRatingLoading(true);
+    setProfileRatingError(null);
+    try {
+      setProfileRating(await fetchProfileRating());
+    } catch {
+      setProfileRatingError('Ringkasan rating belum dapat dimuat.');
+    } finally {
+      setProfileRatingLoading(false);
+    }
+  }, [fetchProfileRating, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void fetchProfileRating()
+      .then((summary) => {
+        if (active) {
+          setProfileRating(summary);
+          setProfileRatingError(null);
+        }
+      })
+      .catch(() => {
+        if (active) setProfileRatingError('Ringkasan rating belum dapat dimuat.');
+      })
+      .finally(() => {
+        if (active) setProfileRatingLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchProfileRating, userId]);
+
+  const reloadDiscover = useCallback(async (): Promise<boolean> => {
+    if (!userId) return false;
+    setDiscoverLoading(true);
+    setDiscoverError(null);
+    try {
+      setStudents(await fetchDiscover());
+      return true;
+    } catch {
+      setStudents([]);
+      setDiscoverError('Discover tidak dapat dimuat dari Supabase. Periksa setup database lalu coba lagi.');
+      return false;
+    } finally {
+      setDiscoverLoading(false);
+    }
+  }, [fetchDiscover, userId]);
+
+  useEffect(() => {
+    if (!userId || profileLoading) return;
+    let active = true;
+    void fetchDiscover()
+      .then((results) => {
+        if (active) {
+          setStudents(results);
+          setDiscoverError(null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setStudents([]);
+          setDiscoverError('Discover tidak dapat dimuat dari Supabase. Periksa setup database lalu coba lagi.');
+        }
+      })
+      .finally(() => {
+        if (active) setDiscoverLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchDiscover, profileLoading, userId]);
+
+  const fetchSwaps = useCallback(async () => {
+    if (!userId) return { requests: [], partnersById: {} };
+    return swapService.listMySwaps();
+  }, [userId]);
+
+  const reloadSwaps = useCallback(async (): Promise<boolean> => {
+    if (!userId) return false;
+    setSwapsLoading(true);
+    setSwapsError(null);
+    try {
+      const result = await fetchSwaps();
+      setRequests(result.requests);
+      setSwapPartners(result.partnersById);
+      return true;
+    } catch {
+      setRequests([]);
+      setSwapPartners({});
+      setSwapsError('Swap tidak dapat dimuat dari Supabase. Periksa schema, RLS, dan koneksi.');
+      return false;
+    } finally {
+      setSwapsLoading(false);
+    }
+  }, [fetchSwaps, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void fetchSwaps()
+      .then((result) => {
+        if (active) {
+          setRequests(result.requests);
+          setSwapPartners(result.partnersById);
+          setSwapsError(null);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRequests([]);
+          setSwapPartners({});
+          setSwapsError('Swap tidak dapat dimuat dari Supabase. Periksa schema, RLS, dan koneksi.');
+        }
+      })
+      .finally(() => {
+        if (active) setSwapsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchSwaps, userId]);
+
+  const saveProfile = useCallback(async (updated: UserProfile): Promise<boolean> => {
+    try {
+      await saveProfileToSupabase(updated);
+      showToast('Profil tersimpan di Supabase.');
+      return true;
+    } catch {
+      await reloadProfile();
+      showToast('Profil belum tersimpan. Periksa koneksi, schema, dan kebijakan RLS.');
+      return false;
+    }
+  }, [reloadProfile, saveProfileToSupabase, showToast]);
+
+  const submitRequest = useCallback(async (student: Student): Promise<boolean> => {
+    const ownSkill = profile.teaches.find((skill) =>
+      student.learns.includes(skill)
+    ) ?? profile.teaches[0];
+    const requestedSkill = student.teaches.find((skill) =>
+      profile.learns.includes(skill)
+    ) ?? student.teaches[0];
+
+    if (!ownSkill) {
+      showToast('Tambahkan skill yang bisa Anda ajarkan di profil sebelum meminta swap.');
+      return false;
+    }
+    if (!requestedSkill) {
+      showToast('Profil mahasiswa ini belum memiliki skill yang bisa diminta.');
+      return false;
+    }
+
+    try {
+      await swapService.createRequest(student.id, ownSkill, requestedSkill);
+      const refreshed = await reloadSwaps();
+      showToast(refreshed
+        ? `Permintaan swap dikirim ke ${student.name}.`
+        : 'Permintaan tersimpan, tetapi daftar swap belum berhasil dimuat ulang.');
+      return true;
+    } catch (error) {
+      showToast(getSwapFailureMessage(error, 'Permintaan swap gagal disimpan ke Supabase.'));
+      return false;
+    }
+  }, [profile.learns, profile.teaches, reloadSwaps, showToast]);
+
+  const respondToRequest = useCallback(async (
+    id: string,
+    status: 'accepted' | 'declined',
+    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
+  ): Promise<boolean> => {
+    try {
+      await swapService.respondToRequest(id, status, meeting);
+      const refreshed = await reloadSwaps();
+      showToast(refreshed
+        ? (status === 'accepted' ? 'Permintaan swap diterima.' : 'Permintaan swap ditolak.')
+        : 'Status swap tersimpan, tetapi daftar belum berhasil dimuat ulang.');
+      return true;
+    } catch {
+      showToast('Perubahan status swap gagal disimpan. Periksa koneksi dan izin akun.');
+      return false;
+    }
+  }, [reloadSwaps, showToast]);
+
+  const cancelRequest = useCallback(async (id: string): Promise<boolean> => {
+    try {
+      await swapService.cancelRequest(id);
+      const refreshed = await reloadSwaps();
+      showToast(refreshed
+        ? 'Permintaan swap dibatalkan.'
+        : 'Permintaan dibatalkan, tetapi daftar belum berhasil dimuat ulang.');
+      return true;
+    } catch {
+      showToast('Permintaan swap tidak dapat dibatalkan.');
+      return false;
+    }
+  }, [reloadSwaps, showToast]);
+
+  const completeSwap = useCallback(async (
+    id: string,
+    rating?: number,
+    review?: string,
+    feedbackTags?: string[]
+  ): Promise<boolean> => {
+    try {
+      await swapService.completeRequest(id);
+    } catch {
+      showToast('Swap tidak dapat diselesaikan. Pastikan statusnya sudah diterima.');
+      return false;
+    }
+
+    if (rating !== undefined) {
+      try {
+        await swapService.saveRating(id, rating, review ?? '', feedbackTags ?? []);
+        await refreshProfileRating();
+      } catch {
+        await reloadSwaps();
+        showToast('Swap selesai, tetapi rating belum tersimpan. Buka kembali swap untuk mencoba lagi.');
+        return true;
+      }
+    }
+
+    const refreshed = await reloadSwaps();
+    showToast(refreshed
+      ? (rating === undefined
+          ? 'Swap selesai. Anda dapat memberikan rating nanti.'
+          : `Swap selesai dan rating ${rating}/5 tersimpan.`)
+      : 'Swap selesai, tetapi daftar belum berhasil dimuat ulang.');
+    return true;
+  }, [refreshProfileRating, reloadSwaps, showToast]);
+
+  const rateSwap = useCallback(async (
+    id: string,
+    rating: number,
+    review?: string,
+    feedbackTags?: string[]
+  ): Promise<boolean> => {
+    try {
+      await swapService.saveRating(id, rating, review ?? '', feedbackTags ?? []);
+      await refreshProfileRating();
+      const refreshed = await reloadSwaps();
+      showToast(refreshed
+        ? 'Rating tersimpan di Supabase.'
+        : 'Rating tersimpan, tetapi daftar belum berhasil dimuat ulang.');
+      return true;
+    } catch {
+      showToast('Rating tidak dapat disimpan. Pastikan swap sudah selesai.');
+      return false;
+    }
+  }, [refreshProfileRating, reloadSwaps, showToast]);
+
   const logout = useCallback(async () => {
     await authService.logout();
-    setAuthUser(null);
-    setProfile(emptyProfile);
-    setRequests(initialRequests);
-    setSelected(null);
+    applyAuthUser(null);
     showToast('Anda telah keluar.');
-  }, [showToast]);
-
-  const submitRequest = useCallback(
-    (student: Student) => {
-      setRequests((prev) => [
-        {
-          id: Date.now(),
-          studentId: student.id,
-          direction: 'outgoing',
-          give: 'Presentation design',
-          get: student.teaches[0],
-          status: 'Pending',
-          date: 'Sent just now',
-        },
-        ...prev,
-      ]);
-      setSelected(null);
-      showToast(`Swap request sent to ${student.name}`);
-    },
-    [showToast]
-  );
-
-  const completeSwap = useCallback(
-    (
-      id: number,
-      rating?: number,
-      review?: string,
-      feedbackTags?: string[]
-    ) => {
-      setRequests((prev) =>
-        prev.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                status: 'Completed',
-                rating: rating ?? item.rating,
-                review: review ?? item.review,
-                feedbackTags: feedbackTags ?? item.feedbackTags,
-                completedAt: 'Just now',
-              }
-            : item
-        )
-      );
-      if (rating) {
-        showToast(`Skill swap completed! ⭐ ${rating}/5 rating submitted.`);
-      } else {
-        showToast('Skill swap completed! You can rate it anytime.');
-      }
-    },
-    [showToast]
-  );
-
-  const rateSwap = useCallback(
-    (
-      id: number,
-      rating: number,
-      review?: string,
-      feedbackTags?: string[]
-    ) => {
-      setRequests((prev) =>
-        prev.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                rating,
-                review: review ?? item.review,
-                feedbackTags: feedbackTags ?? item.feedbackTags,
-              }
-            : item
-        )
-      );
-      showToast('Rating submitted! Thank you for the feedback ⭐');
-    },
-    [showToast]
-  );
+  }, [applyAuthUser, showToast]);
 
   return (
     <AppContext.Provider
       value={{
         requests,
-        setRequests,
+        swapPartners,
+        students,
         profile,
-        setProfile,
+        profileRating,
+        profileRatingLoading,
+        profileRatingError,
         selected,
         setSelected,
         toast,
         showToast,
         submitRequest,
+        respondToRequest,
+        cancelRequest,
+        completeSwap,
+        rateSwap,
+        saveProfile,
+        reloadProfile,
+        reloadDiscover,
+        reloadSwaps,
+        refreshProfileRating,
         isAuthenticated,
         isLoading,
         authUser,
+        profileLoading,
+        profileError,
+        discoverLoading,
+        discoverError,
+        swapsLoading,
+        swapsError,
         logout,
-        completeSwap,
-        rateSwap,
       }}
     >
       {children}

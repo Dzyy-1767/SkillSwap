@@ -25,7 +25,8 @@ export type IconName =
   | 'mail'
   | 'lock'
   | 'mapPin'
-  | 'video';
+  | 'video'
+  | 'message';
 
 type IconProps = {
   name: IconName;
@@ -160,6 +161,13 @@ export function Icon({ name, size = 20, color = 'currentColor' }: IconProps) {
           <>
             <Rect x={3} y={6} width={13} height={12} rx={3} {...strokeProps} />
             <Path d="m16 10 5-3v10l-5-3" {...strokeProps} />
+          </>
+        );
+      case 'message':
+        return (
+          <>
+            <Path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5a7.5 7.5 0 1 1 17-4Z" {...strokeProps} />
+            <Path d="M8 11h8M8 14h5" {...strokeProps} />
           </>
         );
       default:

@@ -18,31 +18,123 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
-import { students } from '@/constants/data';
 import { useAppContext } from '@/context/AppContext';
-import type { SwapRequest } from '@/constants/types';
+import type { Student, SwapRequest } from '@/constants/types';
+import { addSwapToDeviceCalendar } from '@/services/calendarService';
 import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/Tag';
 import { Toast } from '@/components/Toast';
 import { RatingModal } from '@/components/RatingModal';
+import { ChatModal } from '@/components/swap/ChatModal';
+import { SwapDateTimePicker, type SwapDateTimePickerMode } from '@/components/ui/SwapDateTimePicker';
 
 type Tab = 'Active' | 'Completed' | 'Requests';
 type MeetingMode = 'Offline' | 'Online';
 
+function getFallbackPartner(id: string): Student {
+  return {
+    id,
+    name: 'Mitra SkillSwap',
+    major: '',
+    year: '',
+    image: '',
+    teaches: [],
+    learns: [],
+    match: 0,
+    bio: '',
+    availability: '',
+    color: '#e4e0ff',
+  };
+}
+
+function getDefaultScheduleDate(): Date {
+  const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  date.setSeconds(0, 0);
+  return date;
+}
+
+function formatSchedule(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Jadwal belum valid'
+    : date.toLocaleString('id-ID', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+}
+
+function formatLocalDate(value: Date): string {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
+
+function formatLocalTime(value: Date): string {
+  return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
+}
+
+function parseLocalDate(value: string, current: Date): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(current);
+  date.setFullYear(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) return null;
+  return date;
+}
+
+function parseLocalTime(value: string, current: Date): Date | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  if (!match) return null;
+  const date = new Date(current);
+  date.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return date;
+}
+
 export default function SwapsScreen() {
-  const { requests, setRequests, toast, completeSwap, rateSwap } = useAppContext();
+  const {
+    requests,
+    swapPartners,
+    authUser,
+    swapsLoading,
+    swapsError,
+    reloadSwaps,
+    toast,
+    respondToRequest,
+    cancelRequest,
+    completeSwap,
+    rateSwap,
+    showToast,
+  } = useAppContext();
   const [tab, setTab] = useState<Tab>('Active');
   const [accepting, setAccepting] = useState<SwapRequest | null>(null);
   const [meetingMode, setMeetingMode] = useState<MeetingMode | null>(null);
   const [meetingDetail, setMeetingDetail] = useState('');
   const [meetingError, setMeetingError] = useState('');
+  const [scheduledAt, setScheduledAt] = useState(getDefaultScheduleDate);
+  const [scheduleDateInput, setScheduleDateInput] = useState(() => formatLocalDate(getDefaultScheduleDate()));
+  const [scheduleTimeInput, setScheduleTimeInput] = useState(() => formatLocalTime(getDefaultScheduleDate()));
+  const [schedulePicker, setSchedulePicker] = useState<SwapDateTimePickerMode | null>(null);
   const [ratingTarget, setRatingTarget] = useState<SwapRequest | null>(null);
   const [isCompleting, setIsCompleting] = useState(false);
+  const [chatTarget, setChatTarget] = useState<SwapRequest | null>(null);
 
-  const update = (id: number, status: 'Accepted' | 'Declined') =>
-    setRequests((items) =>
-      items.map((item) => (item.id === id ? { ...item, status } : item))
-    );
+  const getPartner = (id: string) => swapPartners[id] ?? getFallbackPartner(id);
+  const updateScheduledAt = (value: Date) => {
+    setScheduledAt(value);
+    setScheduleDateInput(formatLocalDate(value));
+    setScheduleTimeInput(formatLocalTime(value));
+  };
+
+  const declineRequest = async (id: string) => {
+    await respondToRequest(id, 'declined');
+  };
 
   const visible = requests.filter((r) => {
     if (tab === 'Requests') {
@@ -65,9 +157,19 @@ export default function SwapsScreen() {
     setMeetingMode(null);
     setMeetingDetail('');
     setMeetingError('');
+    setSchedulePicker(null);
   };
 
-  const confirmMeeting = () => {
+  const startAccepting = (request: SwapRequest) => {
+    setAccepting(request);
+    setMeetingMode(null);
+    setMeetingDetail('');
+    setMeetingError('');
+    updateScheduledAt(getDefaultScheduleDate());
+    setSchedulePicker(null);
+  };
+
+  const confirmMeeting = async () => {
     if (!accepting || !meetingMode) {
       setMeetingError('Choose how you want to meet.');
       return;
@@ -87,21 +189,40 @@ export default function SwapsScreen() {
       setMeetingError('Enter a complete link starting with http:// or https://.');
       return;
     }
-    setRequests((items) =>
-      items.map((item) =>
-        item.id === accepting.id
-          ? {
-              ...item,
-              status: 'Accepted',
-              meetingMode,
-              meetingDetail: meetingDetail.trim(),
-              date: 'Schedule together',
-            }
-          : item
-      )
-    );
+    if (
+      Platform.OS === 'web' &&
+      (!parseLocalDate(scheduleDateInput, scheduledAt) ||
+        !parseLocalTime(scheduleTimeInput, scheduledAt))
+    ) {
+      setMeetingError('Masukkan tanggal YYYY-MM-DD dan waktu HH:mm yang valid.');
+      return;
+    }
+    if (scheduledAt.getTime() <= Date.now()) {
+      setMeetingError('Pilih tanggal dan waktu yang masih akan datang.');
+      return;
+    }
+    const accepted = await respondToRequest(accepting.id, 'accepted', {
+      mode: meetingMode,
+      detail: meetingDetail.trim(),
+      scheduledAt: scheduledAt.toISOString(),
+    });
+    if (!accepted) {
+      setMeetingError('Permintaan belum tersimpan. Periksa koneksi dan coba lagi.');
+      return;
+    }
     closeMeeting();
     setTab('Active');
+  };
+
+  const addToCalendar = async (request: SwapRequest) => {
+    try {
+      const result = await addSwapToDeviceCalendar(request, getPartner(request.studentId));
+      showToast(result === 'cancelled'
+        ? 'Penambahan acara ke kalender dibatalkan.'
+        : 'Dialog kalender ditutup. Pastikan acara tersimpan di perangkat.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Acara belum dapat ditambahkan ke kalender.');
+    }
   };
 
   return (
@@ -151,13 +272,31 @@ export default function SwapsScreen() {
 
         {/* Swap cards */}
         <View style={styles.cardList}>
-          {visible.map((request) => {
-            const student = students.find((s) => s.id === request.studentId)!;
+          {swapsLoading && <Text style={styles.emptyBody}>Memuat data swap...</Text>}
+          {swapsError && (
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => { void reloadSwaps(); }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyBody}>{swapsError} Ketuk untuk mencoba lagi.</Text>
+            </TouchableOpacity>
+          )}
+          {!swapsLoading && !swapsError && visible.map((request) => {
+            const student = getPartner(request.studentId);
             return (
               <View key={request.id} style={styles.swapCard}>
                 {/* Person row */}
                 <View style={styles.personRow}>
-                  <Image source={{ uri: student.image }} style={styles.avatar} />
+                  {student.image ? (
+                    <Image source={{ uri: student.image }} style={styles.avatar} />
+                  ) : (
+                    <View style={[styles.avatar, styles.avatarPlaceholder]}>
+                      <Text style={styles.avatarInitial}>
+                        {student.name.slice(0, 1).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
                   <View style={styles.personInfo}>
                     <Text style={styles.personName}>{student.name}</Text>
                     <Text style={styles.personSub}>
@@ -175,6 +314,8 @@ export default function SwapsScreen() {
                         : request.status === 'Completed'
                         ? 'green'
                         : request.status === 'Declined'
+                        ? 'gray'
+                        : request.status === 'Cancelled'
                         ? 'gray'
                         : 'lavender'
                     }
@@ -199,17 +340,48 @@ export default function SwapsScreen() {
                 </View>
 
                 {/* Meeting summary (accepted with detail) */}
-                {request.status === 'Accepted' && request.meetingMode && (
+                {(request.status === 'Accepted' || request.status === 'Completed') && request.meetingMode && (
                   <View style={styles.meetingSummary}>
                     <Icon
                       name={request.meetingMode === 'Offline' ? 'mapPin' : 'video'}
                       size={16}
                       color={Colors.lavenderDark}
                     />
-                    <View>
+                    <View style={styles.meetingSummaryCopy}>
                       <Text style={styles.meetingMode}>{request.meetingMode} session</Text>
                       <Text style={styles.meetingDetail}>{request.meetingDetail}</Text>
+                      {request.scheduledAt && (
+                        <Text style={styles.meetingDetail}>
+                          {formatSchedule(request.scheduledAt)}
+                        </Text>
+                      )}
                     </View>
+                  </View>
+                )}
+
+                {(request.status === 'Accepted' || request.status === 'Completed') && (
+                  <View style={styles.swapFeatureActions}>
+                    <TouchableOpacity
+                      style={styles.featureAction}
+                      onPress={() => setChatTarget(request)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Chat dengan ${student.name}`}
+                    >
+                      <Icon name="message" size={15} color={Colors.lavenderDark} />
+                      <Text style={styles.featureActionText}>Chat dengan mitra</Text>
+                    </TouchableOpacity>
+                    {request.status === 'Accepted' &&
+                      request.scheduledAt &&
+                      Platform.OS !== 'web' && (
+                        <TouchableOpacity
+                          style={styles.featureAction}
+                          onPress={() => { void addToCalendar(request); }}
+                          accessibilityRole="button"
+                        >
+                          <Icon name="calendar" size={15} color={Colors.lavenderDark} />
+                          <Text style={styles.featureActionText}>Tambah kalender</Text>
+                        </TouchableOpacity>
+                      )}
                   </View>
                 )}
 
@@ -303,17 +475,26 @@ export default function SwapsScreen() {
                     <View style={styles.actionButtons}>
                       <TouchableOpacity
                         style={styles.declineButton}
-                        onPress={() => update(request.id, 'Declined')}
+                        onPress={() => { void declineRequest(request.id); }}
                       >
                         <Text style={styles.declineText}>Decline</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.acceptButton}
-                        onPress={() => setAccepting(request)}
+                        onPress={() => startAccepting(request)}
                       >
                         <Text style={styles.acceptText}>Accept</Text>
                       </TouchableOpacity>
                     </View>
+                  )}
+
+                  {request.direction === 'outgoing' && request.status === 'Pending' && (
+                    <TouchableOpacity
+                      style={styles.declineButton}
+                      onPress={() => { void cancelRequest(request.id); }}
+                    >
+                      <Text style={styles.declineText}>Cancel request</Text>
+                    </TouchableOpacity>
                   )}
 
                   {/* Accepted status: Complete & Rate Button */}
@@ -335,7 +516,7 @@ export default function SwapsScreen() {
             );
           })}
 
-          {visible.length === 0 && (
+          {!swapsLoading && !swapsError && visible.length === 0 && (
             <View style={styles.emptyState}>
               <View style={styles.emptyIcon}>
                 <Icon name="swap" size={28} color={Colors.muted} />
@@ -399,7 +580,7 @@ export default function SwapsScreen() {
 
               <Text style={styles.modalIntro}>
                 Choose a learning format with{' '}
-                {students.find((s) => s.id === accepting.studentId)?.name} and add the session
+                {getPartner(accepting.studentId).name} and add the session
                 details.
               </Text>
 
@@ -438,6 +619,106 @@ export default function SwapsScreen() {
                     </View>
                   )}
                 </TouchableOpacity>
+              </View>
+
+              <View style={styles.scheduleField}>
+                <Text style={styles.fieldLabel}>Tanggal dan waktu sesi</Text>
+                {Platform.OS === 'ios' && (
+                  <SwapDateTimePicker
+                    value={scheduledAt}
+                    mode="datetime"
+                    onChange={updateScheduledAt}
+                    onDismiss={() => undefined}
+                  />
+                )}
+                {Platform.OS === 'android' && (
+                  <>
+                    <View style={styles.scheduleButtons}>
+                      <TouchableOpacity
+                        style={styles.scheduleButton}
+                        onPress={() => setSchedulePicker('date')}
+                        accessibilityRole="button"
+                      >
+                        <Icon name="calendar" size={16} color={Colors.lavenderDark} />
+                        <Text style={styles.scheduleButtonText}>
+                          {scheduledAt.toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.scheduleButton}
+                        onPress={() => setSchedulePicker('time')}
+                        accessibilityRole="button"
+                      >
+                        <Icon name="clock" size={16} color={Colors.lavenderDark} />
+                        <Text style={styles.scheduleButtonText}>
+                          {scheduledAt.toLocaleTimeString('id-ID', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    {schedulePicker && (
+                      <SwapDateTimePicker
+                        value={scheduledAt}
+                        mode={schedulePicker}
+                        onChange={(pickedDate) => {
+                          const next = new Date(scheduledAt);
+                          if (schedulePicker === 'date') {
+                            next.setFullYear(
+                              pickedDate.getFullYear(),
+                              pickedDate.getMonth(),
+                              pickedDate.getDate()
+                            );
+                          } else if (schedulePicker === 'time') {
+                            next.setHours(
+                              pickedDate.getHours(),
+                              pickedDate.getMinutes(),
+                              0,
+                              0
+                            );
+                          }
+                          updateScheduledAt(next);
+                          setSchedulePicker(null);
+                        }}
+                        onDismiss={() => setSchedulePicker(null)}
+                      />
+                    )}
+                  </>
+                )}
+                {Platform.OS === 'web' && (
+                  <View style={styles.scheduleButtons}>
+                    <TextInput
+                      style={styles.scheduleInput}
+                      value={scheduleDateInput}
+                      onChangeText={(value) => {
+                        setScheduleDateInput(value);
+                        const next = parseLocalDate(value, scheduledAt);
+                        if (next) setScheduledAt(next);
+                      }}
+                      placeholder="YYYY-MM-DD"
+                      accessibilityLabel="Tanggal sesi"
+                    />
+                    <TextInput
+                      style={styles.scheduleInput}
+                      value={scheduleTimeInput}
+                      onChangeText={(value) => {
+                        setScheduleTimeInput(value);
+                        const next = parseLocalTime(value, scheduledAt);
+                        if (next) setScheduledAt(next);
+                      }}
+                      placeholder="HH:mm"
+                      accessibilityLabel="Waktu sesi"
+                    />
+                  </View>
+                )}
+                <Text style={styles.fieldHint}>
+                  Jadwal ini tersimpan untuk kedua peserta swap.
+                </Text>
               </View>
 
               {/* Detail input */}
@@ -500,35 +781,43 @@ export default function SwapsScreen() {
       <RatingModal
         visible={!!ratingTarget}
         swap={ratingTarget}
-        student={students.find((s) => s.id === ratingTarget?.studentId)}
+        student={ratingTarget ? getPartner(ratingTarget.studentId) : undefined}
         onClose={() => {
           setRatingTarget(null);
           setIsCompleting(false);
         }}
-        onSubmit={(rating, review, tags) => {
-          if (!ratingTarget) return;
+        onSubmit={async (rating, review, tags) => {
+          if (!ratingTarget) return false;
+          let saved: boolean;
           if (isCompleting) {
-            completeSwap(ratingTarget.id, rating, review, tags);
-            setTab('Completed');
+            saved = await completeSwap(ratingTarget.id, rating, review, tags);
+            if (saved) setTab('Completed');
           } else {
-            rateSwap(ratingTarget.id, rating, review, tags);
+            saved = await rateSwap(ratingTarget.id, rating, review, tags);
           }
-          setRatingTarget(null);
-          setIsCompleting(false);
+          return saved;
         }}
         onCompleteWithoutRating={
           isCompleting
-            ? () => {
-                if (!ratingTarget) return;
-                completeSwap(ratingTarget.id);
-                setRatingTarget(null);
-                setIsCompleting(false);
-                setTab('Completed');
+            ? async () => {
+                if (!ratingTarget) return false;
+                const saved = await completeSwap(ratingTarget.id);
+                if (saved) setTab('Completed');
+                return saved;
               }
             : undefined
         }
         isExistingRating={!isCompleting && !!ratingTarget?.rating}
       />
+
+      {chatTarget && authUser && (
+        <ChatModal
+          swapId={chatTarget.id}
+          partnerName={getPartner(chatTarget.studentId).name}
+          userId={authUser.id}
+          onClose={() => setChatTarget(null)}
+        />
+      )}
 
       {toast ? <Toast message={toast} /> : null}
     </View>
@@ -576,6 +865,15 @@ const styles = StyleSheet.create({
   },
   segmentBadgeText: { color: Colors.white, fontSize: 12, fontWeight: '800' },
   cardList: { gap: 13 },
+  retryButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
   swapCard: {
     backgroundColor: Colors.white,
     borderRadius: Radius.lg,
@@ -592,6 +890,17 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 2,
     borderColor: Colors.white,
+  },
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.lavenderLight,
+  },
+  avatarInitial: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.lavenderDark,
   },
   personInfo: { flex: 1 },
   personName: { fontFamily: Typography.fontFamily, fontSize: 15, fontWeight: '700', color: Colors.ink },
@@ -623,8 +932,32 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     padding: 12,
   },
+  meetingSummaryCopy: { flex: 1 },
   meetingMode: { fontSize: 12, fontWeight: '800', letterSpacing: 1, color: Colors.muted },
   meetingDetail: { fontSize: 12, fontWeight: '700', color: Colors.ink, marginTop: 2 },
+  swapFeatureActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  featureAction: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  featureActionText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.ink,
+  },
   swapFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -751,6 +1084,40 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.lavenderLight,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  scheduleField: { gap: 8 },
+  scheduleButtons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  scheduleButton: {
+    minHeight: 44,
+    flex: 1,
+    minWidth: 130,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
+  scheduleButtonText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.ink,
+  },
+  scheduleInput: {
+    flex: 1,
+    minWidth: 120,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.white,
+    paddingHorizontal: 12,
+    color: Colors.ink,
+    fontFamily: Typography.fontFamily,
   },
   meetingField: { gap: 6 },
   fieldLabel: { fontSize: 12, fontWeight: '600', color: Colors.ink },
