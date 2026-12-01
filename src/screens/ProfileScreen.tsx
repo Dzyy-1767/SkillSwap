@@ -2,9 +2,11 @@
  * Profile screen - editable user profile.
  * Route: /(tabs)/profile
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +14,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import {
+  CameraView,
+  useCameraPermissions,
+  type CameraCapturedPicture,
+  type CameraView as CameraViewInstance,
+} from 'expo-camera';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
@@ -34,6 +42,7 @@ export default function ProfileScreen() {
     reloadProfile,
     requests,
     saveProfile,
+    saveAvatar,
     showToast,
     toast,
     logout,
@@ -47,6 +56,60 @@ export default function ProfileScreen() {
   const [bioDraft, setBioDraft] = useState(profile.bio);
   const [teachDraft, setTeachDraft] = useState<string[]>(profile.teaches);
   const [learnDraft, setLearnDraft] = useState<string[]>(profile.learns);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [capturedPhoto, setCapturedPhoto] = useState<CameraCapturedPicture | null>(null);
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [isSavingAvatar, setIsSavingAvatar] = useState(false);
+  const cameraRef = useRef<CameraViewInstance | null>(null);
+
+  const openAvatarCamera = async () => {
+    if (profileLoading || isSavingAvatar) return;
+    try {
+      const permission = cameraPermission?.granted
+        ? cameraPermission
+        : await requestCameraPermission();
+      if (!permission.granted) {
+        showToast('Izin kamera diperlukan untuk mengambil foto profil.');
+        return;
+      }
+      setCapturedPhoto(null);
+      setCameraReady(false);
+      setCameraOpen(true);
+    } catch {
+      showToast('Kamera belum dapat dibuka. Periksa izin kamera perangkat.');
+    }
+  };
+
+  const captureAvatar = async () => {
+    if (!cameraRef.current || !cameraReady || isCapturing) return;
+    setIsCapturing(true);
+    try {
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 0.65,
+        base64: true,
+        exif: false,
+      });
+      if (!photo?.base64) throw new Error('Foto tidak dapat diproses.');
+      setCapturedPhoto(photo);
+    } catch {
+      showToast('Foto belum berhasil diambil. Coba lagi.');
+    } finally {
+      setIsCapturing(false);
+    }
+  };
+
+  const saveCapturedAvatar = async () => {
+    if (!capturedPhoto?.base64 || isSavingAvatar) return;
+    setIsSavingAvatar(true);
+    const saved = await saveAvatar(capturedPhoto.base64);
+    setIsSavingAvatar(false);
+    if (saved) {
+      setCameraOpen(false);
+      setCapturedPhoto(null);
+    }
+  };
 
   const startEditing = (section: NonNullable<EditSection>) => {
     if (profileLoading || isSaving) return;
@@ -171,7 +234,13 @@ export default function ProfileScreen() {
             </View>
           </View>
           <View style={styles.profileIdentity}>
-            <View style={styles.ownAvatarWrap}>
+            <TouchableOpacity
+              style={styles.ownAvatarWrap}
+              onPress={() => { void openAvatarCamera(); }}
+              disabled={profileLoading || isSavingAvatar}
+              accessibilityRole="button"
+              accessibilityLabel="Ambil atau ganti foto profil"
+            >
               {profile.image ? (
                 <Image source={{ uri: profile.image }} style={styles.ownAvatar} />
               ) : (
@@ -182,9 +251,19 @@ export default function ProfileScreen() {
                 </View>
               )}
               <View style={styles.avatarEditBadge}>
-                <Icon name="edit" size={12} color={Colors.lavenderDark} />
+                {isSavingAvatar
+                  ? <ActivityIndicator size="small" color={Colors.white} />
+                  : <Icon name="edit" size={12} color={Colors.lavenderDark} />}
               </View>
-            </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.changePhotoButton}
+              onPress={() => { void openAvatarCamera(); }}
+              disabled={profileLoading || isSavingAvatar}
+              accessibilityRole="button"
+            >
+              <Text style={styles.changePhotoText}>Ambil atau ganti foto</Text>
+            </TouchableOpacity>
 
             {editing === 'identity' ? (
               <View style={styles.identityEditor}>
@@ -411,6 +490,98 @@ export default function ProfileScreen() {
       </ScrollView>
 
       {toast ? <Toast message={toast} /> : null}
+      <Modal
+        visible={cameraOpen}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!isSavingAvatar) {
+            setCameraOpen(false);
+            setCapturedPhoto(null);
+          }
+        }}
+        statusBarTranslucent
+      >
+        <View style={styles.cameraScreen}>
+          <SafeAreaView style={styles.cameraSafeArea} edges={['top', 'bottom']}>
+            <View style={styles.cameraHeader}>
+              <TouchableOpacity
+                style={styles.cameraHeaderButton}
+                onPress={() => {
+                  if (!isSavingAvatar) {
+                    setCameraOpen(false);
+                    setCapturedPhoto(null);
+                  }
+                }}
+                disabled={isSavingAvatar}
+                accessibilityRole="button"
+                accessibilityLabel="Tutup kamera"
+              >
+                <Icon name="close" size={20} color={Colors.white} />
+              </TouchableOpacity>
+              <Text style={styles.cameraTitle}>
+                {capturedPhoto ? 'Pratinjau foto' : 'Foto profil'}
+              </Text>
+              <View style={styles.cameraHeaderButton} />
+            </View>
+
+            {capturedPhoto ? (
+              <Image
+                source={{ uri: capturedPhoto.uri }}
+                style={styles.cameraPreview}
+                resizeMode="contain"
+              />
+            ) : (
+              <CameraView
+                ref={cameraRef}
+                style={styles.cameraPreview}
+                facing="front"
+                onCameraReady={() => setCameraReady(true)}
+              />
+            )}
+
+            {capturedPhoto ? (
+              <View style={styles.photoActions}>
+                <TouchableOpacity
+                  style={styles.photoSecondaryButton}
+                  onPress={() => {
+                    setCapturedPhoto(null);
+                    setCameraReady(false);
+                  }}
+                  disabled={isSavingAvatar}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.photoSecondaryText}>Ambil ulang</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.photoPrimaryButton}
+                  onPress={() => { void saveCapturedAvatar(); }}
+                  disabled={isSavingAvatar}
+                  accessibilityRole="button"
+                >
+                  {isSavingAvatar
+                    ? <ActivityIndicator color={Colors.white} />
+                    : <Text style={styles.photoPrimaryText}>Gunakan foto</Text>}
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.captureActions}>
+                <Text style={styles.cameraHint}>Posisikan wajah di tengah layar</Text>
+                <TouchableOpacity
+                  style={[styles.captureButton, (!cameraReady || isCapturing) && styles.captureButtonDisabled]}
+                  onPress={() => { void captureAvatar(); }}
+                  disabled={!cameraReady || isCapturing}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ambil foto"
+                >
+                  {isCapturing
+                    ? <ActivityIndicator color={Colors.ink} />
+                    : <View style={styles.captureButtonInner} />}
+                </TouchableOpacity>
+              </View>
+            )}
+          </SafeAreaView>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -566,6 +737,18 @@ const styles = StyleSheet.create({
     marginTop: -43,
     alignSelf: 'center',
   },
+  changePhotoButton: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    marginTop: -12,
+  },
+  changePhotoText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.lavenderDark,
+  },
   ownAvatar: {
     width: 86,
     height: 86,
@@ -598,6 +781,86 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadow.card,
+  },
+  cameraScreen: { flex: 1, backgroundColor: '#11131a' },
+  cameraSafeArea: { flex: 1 },
+  cameraHeader: {
+    minHeight: 58,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cameraHeaderButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cameraTitle: {
+    fontFamily: Typography.fontFamily,
+    color: Colors.white,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  cameraPreview: { flex: 1, width: '100%' },
+  captureActions: { alignItems: 'center', paddingTop: 16, paddingBottom: 24 },
+  cameraHint: {
+    fontFamily: Typography.fontFamily,
+    color: '#e5e3ed',
+    fontSize: 13,
+    marginBottom: 20,
+  },
+  captureButton: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 4,
+    borderColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  captureButtonDisabled: { opacity: 0.55 },
+  captureButtonInner: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: Colors.white,
+  },
+  photoActions: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 18,
+    paddingBottom: 24,
+  },
+  photoSecondaryButton: {
+    flex: 1,
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#6f7180',
+  },
+  photoSecondaryText: {
+    fontFamily: Typography.fontFamily,
+    color: Colors.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  photoPrimaryButton: {
+    flex: 1,
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
+    backgroundColor: Colors.lavenderDark,
+  },
+  photoPrimaryText: {
+    fontFamily: Typography.fontFamily,
+    color: Colors.white,
+    fontSize: 14,
+    fontWeight: '800',
   },
   profileInfo: { alignItems: 'center', gap: 4, width: '100%' },
   profileName: {

@@ -2,9 +2,11 @@
  * AppContext - shared app state backed by the signed-in Supabase user.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import * as Network from 'expo-network';
 import type { Student, SwapRequest, UserProfile } from '@/constants/types';
 import { useProfile } from '@/hooks/useProfile';
 import { authService, type AuthUser } from '@/services/authService';
+import { getApiErrorMessage } from '@/services/apiError';
 import { discoveryService } from '@/services/discoveryService';
 import { ratingService, type PublicRatingSummary } from '@/services/ratingService';
 import { observeAuthAppState } from '@/services/supabase';
@@ -44,6 +46,7 @@ type AppContextValue = {
     feedbackTags?: string[]
   ) => Promise<boolean>;
   saveProfile: (profile: UserProfile) => Promise<boolean>;
+  saveAvatar: (base64: string) => Promise<boolean>;
   reloadProfile: () => Promise<void>;
   reloadDiscover: () => Promise<boolean>;
   reloadSwaps: () => Promise<boolean>;
@@ -57,6 +60,7 @@ type AppContextValue = {
   discoverError: string | null;
   swapsLoading: boolean;
   swapsError: string | null;
+  isOffline: boolean;
   logout: () => Promise<void>;
 };
 
@@ -66,10 +70,12 @@ function getSwapFailureMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.includes('pending request already exists')) {
     return 'Permintaan swap untuk mahasiswa ini masih menunggu jawaban.';
   }
-  return fallback;
+  return getApiErrorMessage(error, fallback);
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const networkState = Network.useNetworkState();
+  const isOffline = networkState.isConnected === false || networkState.isInternetReachable === false;
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const authUserId = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -86,11 +92,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [swapsLoading, setSwapsLoading] = useState(false);
   const [swapsError, setSwapsError] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasOffline = useRef(false);
   const {
     profile,
     isLoading: profileLoading,
     error: profileError,
     saveProfile: saveProfileToSupabase,
+    saveAvatar: saveAvatarToSupabase,
     reload: reloadProfile,
   } = useProfile(authUser?.id);
   const isAuthenticated = Boolean(authUser);
@@ -151,8 +159,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setProfileRatingError(null);
     try {
       setProfileRating(await fetchProfileRating());
-    } catch {
-      setProfileRatingError('Ringkasan rating belum dapat dimuat.');
+    } catch (error) {
+      setProfileRatingError(getApiErrorMessage(error, 'Ringkasan rating belum dapat dimuat.'));
     } finally {
       setProfileRatingLoading(false);
     }
@@ -168,8 +176,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setProfileRatingError(null);
         }
       })
-      .catch(() => {
-        if (active) setProfileRatingError('Ringkasan rating belum dapat dimuat.');
+      .catch((error: unknown) => {
+        if (active) {
+          setProfileRatingError(getApiErrorMessage(error, 'Ringkasan rating belum dapat dimuat.'));
+        }
       })
       .finally(() => {
         if (active) setProfileRatingLoading(false);
@@ -186,9 +196,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       setStudents(await fetchDiscover());
       return true;
-    } catch {
+    } catch (error) {
       setStudents([]);
-      setDiscoverError('Discover tidak dapat dimuat dari Supabase. Periksa setup database lalu coba lagi.');
+      setDiscoverError(getApiErrorMessage(
+        error,
+        'Discover tidak dapat dimuat. Periksa setup database lalu coba lagi.'
+      ));
       return false;
     } finally {
       setDiscoverLoading(false);
@@ -205,10 +218,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setDiscoverError(null);
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
           setStudents([]);
-          setDiscoverError('Discover tidak dapat dimuat dari Supabase. Periksa setup database lalu coba lagi.');
+          setDiscoverError(getApiErrorMessage(
+            error,
+            'Discover tidak dapat dimuat. Periksa setup database lalu coba lagi.'
+          ));
         }
       })
       .finally(() => {
@@ -233,10 +249,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setRequests(result.requests);
       setSwapPartners(result.partnersById);
       return true;
-    } catch {
+    } catch (error) {
       setRequests([]);
       setSwapPartners({});
-      setSwapsError('Swap tidak dapat dimuat dari Supabase. Periksa schema, RLS, dan koneksi.');
+      setSwapsError(getApiErrorMessage(
+        error,
+        'Swap tidak dapat dimuat. Periksa schema dan kebijakan akses.'
+      ));
       return false;
     } finally {
       setSwapsLoading(false);
@@ -254,11 +273,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setSwapsError(null);
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
           setRequests([]);
           setSwapPartners({});
-          setSwapsError('Swap tidak dapat dimuat dari Supabase. Periksa schema, RLS, dan koneksi.');
+          setSwapsError(getApiErrorMessage(
+            error,
+            'Swap tidak dapat dimuat. Periksa schema dan kebijakan akses.'
+          ));
         }
       })
       .finally(() => {
@@ -269,17 +291,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchSwaps, userId]);
 
+  useEffect(() => {
+    if (isOffline) {
+      wasOffline.current = true;
+      return;
+    }
+    if (!wasOffline.current || !userId) return;
+    wasOffline.current = false;
+    void Promise.all([
+      reloadProfile(),
+      reloadDiscover(),
+      reloadSwaps(),
+      refreshProfileRating(),
+    ]);
+  }, [isOffline, refreshProfileRating, reloadDiscover, reloadProfile, reloadSwaps, userId]);
+
   const saveProfile = useCallback(async (updated: UserProfile): Promise<boolean> => {
     try {
       await saveProfileToSupabase(updated);
       showToast('Profil tersimpan di Supabase.');
       return true;
-    } catch {
+    } catch (error) {
       await reloadProfile();
-      showToast('Profil belum tersimpan. Periksa koneksi, schema, dan kebijakan RLS.');
+      showToast(getApiErrorMessage(
+        error,
+        'Profil belum tersimpan. Periksa schema dan kebijakan akses.'
+      ));
       return false;
     }
   }, [reloadProfile, saveProfileToSupabase, showToast]);
+
+  const saveAvatar = useCallback(async (base64: string): Promise<boolean> => {
+    try {
+      const saved = await saveAvatarToSupabase(base64);
+      showToast(saved.oldAvatarCleanupFailed
+        ? 'Foto profil tersimpan, tetapi foto lama belum dapat dihapus.'
+        : 'Foto profil berhasil diperbarui.');
+      void reloadDiscover();
+      void reloadSwaps();
+      return true;
+    } catch (error) {
+      showToast(getApiErrorMessage(
+        error,
+        'Foto profil belum tersimpan. Periksa koneksi dan kebijakan Storage.'
+      ));
+      return false;
+    }
+  }, [reloadDiscover, reloadSwaps, saveAvatarToSupabase, showToast]);
 
   const submitRequest = useCallback(async (student: Student): Promise<boolean> => {
     const ownSkill = profile.teaches.find((skill) =>
@@ -323,8 +381,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? (status === 'accepted' ? 'Permintaan swap diterima.' : 'Permintaan swap ditolak.')
         : 'Status swap tersimpan, tetapi daftar belum berhasil dimuat ulang.');
       return true;
-    } catch {
-      showToast('Perubahan status swap gagal disimpan. Periksa koneksi dan izin akun.');
+    } catch (error) {
+      showToast(getApiErrorMessage(
+        error,
+        'Perubahan status swap gagal disimpan. Periksa izin akun.'
+      ));
       return false;
     }
   }, [reloadSwaps, showToast]);
@@ -337,8 +398,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? 'Permintaan swap dibatalkan.'
         : 'Permintaan dibatalkan, tetapi daftar belum berhasil dimuat ulang.');
       return true;
-    } catch {
-      showToast('Permintaan swap tidak dapat dibatalkan.');
+    } catch (error) {
+      showToast(getApiErrorMessage(error, 'Permintaan swap tidak dapat dibatalkan.'));
       return false;
     }
   }, [reloadSwaps, showToast]);
@@ -351,8 +412,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   ): Promise<boolean> => {
     try {
       await swapService.completeRequest(id);
-    } catch {
-      showToast('Swap tidak dapat diselesaikan. Pastikan statusnya sudah diterima.');
+    } catch (error) {
+      showToast(getApiErrorMessage(
+        error,
+        'Swap tidak dapat diselesaikan. Pastikan statusnya sudah diterima.'
+      ));
       return false;
     }
 
@@ -360,9 +424,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         await swapService.saveRating(id, rating, review ?? '', feedbackTags ?? []);
         await refreshProfileRating();
-      } catch {
+      } catch (error) {
         await reloadSwaps();
-        showToast('Swap selesai, tetapi rating belum tersimpan. Buka kembali swap untuk mencoba lagi.');
+        showToast(getApiErrorMessage(
+          error,
+          'Swap selesai, tetapi rating belum tersimpan. Buka kembali swap untuk mencoba lagi.'
+        ));
         return true;
       }
     }
@@ -390,8 +457,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? 'Rating tersimpan di Supabase.'
         : 'Rating tersimpan, tetapi daftar belum berhasil dimuat ulang.');
       return true;
-    } catch {
-      showToast('Rating tidak dapat disimpan. Pastikan swap sudah selesai.');
+    } catch (error) {
+      showToast(getApiErrorMessage(
+        error,
+        'Rating tidak dapat disimpan. Pastikan swap sudah selesai.'
+      ));
       return false;
     }
   }, [refreshProfileRating, reloadSwaps, showToast]);
@@ -422,6 +492,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         completeSwap,
         rateSwap,
         saveProfile,
+        saveAvatar,
         reloadProfile,
         reloadDiscover,
         reloadSwaps,
@@ -435,6 +506,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         discoverError,
         swapsLoading,
         swapsError,
+        isOffline,
         logout,
       }}
     >

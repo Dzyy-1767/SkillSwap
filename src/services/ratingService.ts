@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/services/supabase';
+import { throwApiErrorIfPresent } from '@/services/apiError';
 
 type RatingSummaryRow = {
   profile_id: string;
@@ -17,11 +18,12 @@ async function getPublicSummaries(
   const uniqueIds = [...new Set(profileIds)];
   if (!uniqueIds.length) return {};
 
-  const { data, error } = await getSupabaseClient().rpc(
+  const result = await getSupabaseClient().rpc(
     'get_public_rating_summaries',
     { profile_ids: uniqueIds }
   );
-  if (error) throw error;
+  throwApiErrorIfPresent(result);
+  const { data } = result;
 
   const summaries: Record<string, PublicRatingSummary> = {};
   for (const row of (data ?? []) as RatingSummaryRow[]) {

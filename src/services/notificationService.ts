@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/services/supabase';
+import { throwApiErrorIfPresent } from '@/services/apiError';
 
 export type NotificationType =
   | 'swap_request'
@@ -62,33 +63,34 @@ function mapNotification(notification: Notification): NotificationItem {
 
 export const notificationService = {
   async listMine(userId: string): Promise<NotificationItem[]> {
-    const { data, error } = await getSupabaseClient()
+    const result = await getSupabaseClient()
       .from('notifications')
       .select('id,notification_type,title,body,related_swap_id,read_at,created_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(40);
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
+    const { data } = result;
     return ((data ?? []) as Notification[]).map(mapNotification);
   },
 
   async markRead(userId: string, notificationId: string): Promise<void> {
-    const { error } = await getSupabaseClient()
+    const result = await getSupabaseClient()
       .from('notifications')
       .update({ read_at: new Date().toISOString() })
       .eq('id', notificationId)
       .eq('user_id', userId)
       .is('read_at', null);
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
   },
 
   async markAllRead(userId: string): Promise<void> {
-    const { error } = await getSupabaseClient()
+    const result = await getSupabaseClient()
       .from('notifications')
       .update({ read_at: new Date().toISOString() })
       .eq('user_id', userId)
       .is('read_at', null);
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
   },
 
   subscribe(userId: string, onChange: () => void, onError?: () => void): () => void {

@@ -7,6 +7,7 @@ import {
   isSupabaseConfigured,
   SUPABASE_AUTH_STORAGE_KEY,
 } from '@/services/supabase';
+import { API_REQUEST_TIMEOUT_TOKEN, getApiErrorMessage } from '@/services/apiError';
 
 export type AuthUser = {
   id: string;
@@ -44,6 +45,12 @@ function safeErrorMessage(error: unknown, operation: AuthOperation): string {
     message.includes('too many requests')
   ) {
     return 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.';
+  }
+  if (message.includes(API_REQUEST_TIMEOUT_TOKEN.toLowerCase())) {
+    return getApiErrorMessage(error, 'Server terlalu lama merespons. Coba lagi beberapa saat.');
+  }
+  if (typeof value?.status === 'number' && value.status >= 500) {
+    return getApiErrorMessage(error, 'Server sedang bermasalah. Coba lagi beberapa saat.');
   }
   if (
     name.includes('retryablefetch') ||

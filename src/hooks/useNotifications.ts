@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as Network from 'expo-network';
+import { getApiErrorMessage } from '@/services/apiError';
 import {
   notificationService,
   type NotificationItem,
@@ -14,6 +16,9 @@ type NotificationState = {
 };
 
 export function useNotifications(userId?: string | null) {
+  const networkState = Network.useNetworkState();
+  const isOffline = networkState.isConnected === false || networkState.isInternetReachable === false;
+  const wasOffline = useRef(false);
   const [state, setState] = useState<NotificationState>({
     userId: null,
     notifications: [],
@@ -37,12 +42,15 @@ export function useNotifications(userId?: string | null) {
         error: null,
       });
       return true;
-    } catch {
+    } catch (cause) {
       setState((previous) => ({
         userId: currentUserId,
         notifications: previous.userId === currentUserId ? previous.notifications : [],
         isLoading: false,
-        error: 'Notifikasi tidak dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.',
+        error: getApiErrorMessage(
+          cause,
+          'Notifikasi tidak dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.'
+        ),
       }));
       return false;
     }
@@ -63,13 +71,16 @@ export function useNotifications(userId?: string | null) {
             });
           }
         })
-        .catch(() => {
+        .catch((cause: unknown) => {
           if (active) {
             setState((previous) => ({
               userId: currentUserId,
               notifications: previous.userId === currentUserId ? previous.notifications : [],
               isLoading: false,
-              error: 'Notifikasi tidak dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.',
+              error: getApiErrorMessage(
+                cause,
+                'Notifikasi tidak dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.'
+              ),
             }));
           }
         });
@@ -90,6 +101,16 @@ export function useNotifications(userId?: string | null) {
     };
   }, [currentUserId]);
 
+  useEffect(() => {
+    if (isOffline) {
+      wasOffline.current = true;
+      return;
+    }
+    if (!wasOffline.current || !currentUserId) return;
+    wasOffline.current = false;
+    void refresh();
+  }, [currentUserId, isOffline, refresh]);
+
   const markRead = useCallback(async (notificationId: string): Promise<boolean> => {
     if (!currentUserId) return false;
     try {
@@ -104,9 +125,12 @@ export function useNotifications(userId?: string | null) {
           }
         : previous);
       return true;
-    } catch {
+    } catch (cause) {
       setState((previous) => previous.userId === currentUserId
-        ? { ...previous, error: 'Notifikasi belum ditandai dibaca. Coba lagi.' }
+        ? {
+            ...previous,
+            error: getApiErrorMessage(cause, 'Notifikasi belum ditandai dibaca. Coba lagi.'),
+          }
         : previous);
       return false;
     }
@@ -124,9 +148,12 @@ export function useNotifications(userId?: string | null) {
           }
         : previous);
       return true;
-    } catch {
+    } catch (cause) {
       setState((previous) => previous.userId === currentUserId
-        ? { ...previous, error: 'Notifikasi belum dapat diperbarui. Coba lagi.' }
+        ? {
+            ...previous,
+            error: getApiErrorMessage(cause, 'Notifikasi belum dapat diperbarui. Coba lagi.'),
+          }
         : previous);
       return false;
     }

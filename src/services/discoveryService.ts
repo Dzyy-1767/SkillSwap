@@ -1,4 +1,6 @@
 import type { Student, UserProfile } from '@/constants/types';
+import { resolveAvatarUrls } from '@/services/avatarService';
+import { throwApiErrorIfPresent } from '@/services/apiError';
 import { ratingService } from '@/services/ratingService';
 import { getSupabaseClient } from '@/services/supabase';
 
@@ -49,25 +51,28 @@ export const discoveryService = {
     ownProfile: UserProfile
   ): Promise<Student[]> {
     const client = getSupabaseClient();
-    const { data: profileData, error: profileError } = await client
+    const profileResult = await client
       .from('profiles')
       .select('id,full_name,major,academic_year,avatar_url,availability,bio')
       .eq('is_discoverable', true)
       .neq('id', userId)
       .order('full_name', { ascending: true });
-    if (profileError) throw profileError;
+    throwApiErrorIfPresent(profileResult);
+    const profileData = profileResult.data;
 
     const profiles: ProfileRow[] = profileData ?? [];
     if (!profiles.length) return [];
 
-    const { data: skillData, error: skillError } = await client
+    const skillResult = await client
       .from('profile_skills')
       .select('user_id,skill_type,skill_name')
       .in('user_id', profiles.map((profile) => profile.id));
-    if (skillError) throw skillError;
-    const ratingSummaries = await ratingService.getPublicSummaries(
-      profiles.map((profile) => profile.id)
-    );
+    throwApiErrorIfPresent(skillResult);
+    const skillData = skillResult.data;
+    const [ratingSummaries, avatarUrls] = await Promise.all([
+      ratingService.getPublicSummaries(profiles.map((profile) => profile.id)),
+      resolveAvatarUrls(profiles.map((profile) => profile.avatar_url)),
+    ]);
 
     const skillsByUser = new Map<string, SkillRow[]>();
     for (const skill of (skillData ?? []) as SkillRow[]) {
@@ -90,7 +95,7 @@ export const discoveryService = {
         name: profile.full_name || 'SkillSwap member',
         major: profile.major || '',
         year: profile.academic_year || '',
-        image: profile.avatar_url || '',
+        image: profile.avatar_url ? avatarUrls.get(profile.avatar_url) ?? '' : '',
         teaches,
         learns,
         match: getMatchScore(ownProfile, teaches, learns),

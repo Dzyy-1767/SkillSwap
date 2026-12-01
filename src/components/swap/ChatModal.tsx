@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as Network from 'expo-network';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -15,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
 import { chatService, type SwapMessage } from '@/services/chatService';
 import { Icon } from '@/components/Icon';
+import { getApiErrorMessage } from '@/services/apiError';
 
 type Props = {
   swapId: string;
@@ -39,12 +41,35 @@ function formatTime(value: string): string {
 }
 
 export function ChatModal({ swapId, partnerName, userId, onClose }: Props) {
+  const networkState = Network.useNetworkState();
+  const isOffline = networkState.isConnected === false || networkState.isInternetReachable === false;
   const [messages, setMessages] = useState<SwapMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const wasOffline = useRef(isOffline);
+
+  const loadMessages = useCallback(async (isActive: () => boolean = () => true) => {
+    if (isActive()) {
+      setIsLoading(true);
+      setError(null);
+    }
+    try {
+      const results = await chatService.listMessages(swapId);
+      if (isActive()) setMessages((current) => mergeMessages(current, results));
+    } catch (cause) {
+      if (isActive()) {
+        setError(getApiErrorMessage(
+          cause,
+          'Chat belum dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.'
+        ));
+      }
+    } finally {
+      if (isActive()) setIsLoading(false);
+    }
+  }, [swapId]);
 
   useEffect(() => {
     let active = true;
@@ -58,25 +83,26 @@ export function ChatModal({ swapId, partnerName, userId, onClose }: Props) {
       }
     );
 
-    void chatService.listMessages(swapId)
-      .then((results) => {
-        if (active) {
-          setMessages((current) => mergeMessages(current, results));
-          setError(null);
-        }
-      })
-      .catch(() => {
-        if (active) setError('Chat belum dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.');
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
+    void Promise.resolve().then(() => loadMessages(() => active));
 
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [swapId]);
+  }, [loadMessages, swapId]);
+
+  useEffect(() => {
+    const subscription = Network.addNetworkStateListener((state) => {
+      const offline = state.isConnected === false || state.isInternetReachable === false;
+      if (offline) {
+        wasOffline.current = true;
+      } else if (wasOffline.current) {
+        wasOffline.current = false;
+        void loadMessages();
+      }
+    });
+    return () => subscription.remove();
+  }, [loadMessages]);
 
   const send = async () => {
     const body = draft.trim();
@@ -87,8 +113,11 @@ export function ChatModal({ swapId, partnerName, userId, onClose }: Props) {
       const message = await chatService.sendMessage(swapId, userId, body);
       setMessages((current) => mergeMessages(current, [message]));
       setDraft('');
-    } catch {
-      setError('Pesan belum terkirim. Pastikan swap sudah diterima dan coba lagi.');
+    } catch (cause) {
+      setError(getApiErrorMessage(
+        cause,
+        'Pesan belum terkirim. Pastikan swap sudah diterima dan coba lagi.'
+      ));
     } finally {
       setIsSending(false);
     }
@@ -156,7 +185,21 @@ export function ChatModal({ swapId, partnerName, userId, onClose }: Props) {
             })}
           </ScrollView>
 
-          {error && <Text style={styles.errorText}>{error}</Text>}
+          {error && (
+            <View style={styles.errorRow}>
+              <Text style={styles.errorText}>{error}</Text>
+              <TouchableOpacity
+                style={styles.reloadButton}
+                onPress={() => { void loadMessages(); }}
+                disabled={isLoading}
+                accessibilityRole="button"
+              >
+                <Text style={styles.reloadButtonText}>
+                  {isLoading ? 'Memuat...' : 'Muat ulang chat'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <View style={styles.composer}>
             <TextInput
@@ -285,6 +328,20 @@ const styles = StyleSheet.create({
     color: Colors.danger,
     paddingHorizontal: 16,
     paddingBottom: 8,
+  },
+  errorRow: { paddingTop: 6 },
+  reloadButton: {
+    alignSelf: 'flex-start',
+    minHeight: 40,
+    justifyContent: 'center',
+    marginHorizontal: 16,
+    paddingHorizontal: 8,
+  },
+  reloadButtonText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.lavenderDark,
   },
   composer: {
     flexDirection: 'row',
