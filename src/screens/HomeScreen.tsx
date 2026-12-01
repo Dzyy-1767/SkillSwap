@@ -14,7 +14,6 @@ import {
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Shadow, Typography } from '@/constants/theme';
-import { students } from '@/constants/data';
 import { useAppContext } from '@/context/AppContext';
 import { Icon } from '@/components/Icon';
 import { StudentCard } from '@/components/StudentCard';
@@ -58,9 +57,26 @@ const initialNotifications: Notification[] = [
 ];
 
 export default function HomeScreen() {
-  const { selected, setSelected, toast, submitRequest } = useAppContext();
+  const {
+    students,
+    profile,
+    discoverLoading,
+    discoverError,
+    reloadDiscover,
+    selected,
+    setSelected,
+    toast,
+    submitRequest,
+  } = useAppContext();
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>(initialNotifications);
+  const now = new Date();
+  const firstName = profile.name.trim().split(/\s+/)[0] || 'there';
+  const greeting = now.getHours() < 12
+    ? 'Good morning'
+    : now.getHours() < 18
+      ? 'Good afternoon'
+      : 'Good evening';
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -83,8 +99,10 @@ export default function HomeScreen() {
         {/* Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.eyebrow}>TUESDAY, MARCH 12</Text>
-            <Text style={styles.pageTitle}>Good morning, Alex</Text>
+            <Text style={styles.eyebrow}>
+              {now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+            </Text>
+            <Text style={styles.pageTitle}>{greeting}, {firstName}</Text>
           </View>
           <TouchableOpacity
             style={[styles.iconButton, notifOpen && styles.iconButtonActive]}
@@ -153,7 +171,17 @@ export default function HomeScreen() {
 
         {/* Cards */}
         <View style={styles.cardList}>
-          {students.slice(0, 3).map((student, i) => (
+          {discoverLoading && <Text style={styles.emptyMatches}>Memuat profil mahasiswa...</Text>}
+          {discoverError && (
+            <TouchableOpacity
+              style={styles.retryMatches}
+              onPress={() => { void reloadDiscover(); }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyMatches}>{discoverError} Ketuk untuk mencoba lagi.</Text>
+            </TouchableOpacity>
+          )}
+          {!discoverLoading && !discoverError && students.slice(0, 3).map((student, i) => (
             <StudentCard
               key={student.id}
               student={student}
@@ -161,6 +189,11 @@ export default function HomeScreen() {
               onView={() => setSelected(student)}
             />
           ))}
+          {!discoverLoading && !discoverError && students.length === 0 && (
+            <Text style={styles.emptyMatches}>
+              Belum ada profil yang bisa ditampilkan. Lengkapi profil dan skill Anda.
+            </Text>
+          )}
         </View>
       </ScrollView>
 
@@ -223,7 +256,7 @@ export default function HomeScreen() {
         <ProfileSheet
           student={selected}
           onClose={() => setSelected(null)}
-          onRequest={() => submitRequest(selected)}
+          onRequest={() => { void submitRequest(selected); }}
         />
       )}
       {toast ? <Toast message={toast} /> : null}
@@ -426,6 +459,20 @@ const styles = StyleSheet.create({
   },
   cardList: {
     gap: 13,
+  },
+  emptyMatches: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    lineHeight: 19,
+    color: Colors.muted,
+    textAlign: 'center',
+    padding: 14,
+  },
+  retryMatches: {
+    borderRadius: 14,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
   },
   scrim: {
     position: 'absolute',

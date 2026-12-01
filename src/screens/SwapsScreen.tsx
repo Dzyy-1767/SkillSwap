@@ -18,9 +18,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
-import { students } from '@/constants/data';
 import { useAppContext } from '@/context/AppContext';
-import type { SwapRequest } from '@/constants/types';
+import type { Student, SwapRequest } from '@/constants/types';
 import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/Tag';
 import { Toast } from '@/components/Toast';
@@ -29,8 +28,35 @@ import { RatingModal } from '@/components/RatingModal';
 type Tab = 'Active' | 'Completed' | 'Requests';
 type MeetingMode = 'Offline' | 'Online';
 
+function getFallbackPartner(id: string): Student {
+  return {
+    id,
+    name: 'Mitra SkillSwap',
+    major: '',
+    year: '',
+    image: '',
+    teaches: [],
+    learns: [],
+    match: 0,
+    bio: '',
+    availability: '',
+    color: '#e4e0ff',
+  };
+}
+
 export default function SwapsScreen() {
-  const { requests, setRequests, toast, completeSwap, rateSwap } = useAppContext();
+  const {
+    requests,
+    swapPartners,
+    swapsLoading,
+    swapsError,
+    reloadSwaps,
+    toast,
+    respondToRequest,
+    cancelRequest,
+    completeSwap,
+    rateSwap,
+  } = useAppContext();
   const [tab, setTab] = useState<Tab>('Active');
   const [accepting, setAccepting] = useState<SwapRequest | null>(null);
   const [meetingMode, setMeetingMode] = useState<MeetingMode | null>(null);
@@ -39,10 +65,11 @@ export default function SwapsScreen() {
   const [ratingTarget, setRatingTarget] = useState<SwapRequest | null>(null);
   const [isCompleting, setIsCompleting] = useState(false);
 
-  const update = (id: number, status: 'Accepted' | 'Declined') =>
-    setRequests((items) =>
-      items.map((item) => (item.id === id ? { ...item, status } : item))
-    );
+  const getPartner = (id: string) => swapPartners[id] ?? getFallbackPartner(id);
+
+  const declineRequest = async (id: string) => {
+    await respondToRequest(id, 'declined');
+  };
 
   const visible = requests.filter((r) => {
     if (tab === 'Requests') {
@@ -67,7 +94,7 @@ export default function SwapsScreen() {
     setMeetingError('');
   };
 
-  const confirmMeeting = () => {
+  const confirmMeeting = async () => {
     if (!accepting || !meetingMode) {
       setMeetingError('Choose how you want to meet.');
       return;
@@ -87,19 +114,14 @@ export default function SwapsScreen() {
       setMeetingError('Enter a complete link starting with http:// or https://.');
       return;
     }
-    setRequests((items) =>
-      items.map((item) =>
-        item.id === accepting.id
-          ? {
-              ...item,
-              status: 'Accepted',
-              meetingMode,
-              meetingDetail: meetingDetail.trim(),
-              date: 'Schedule together',
-            }
-          : item
-      )
-    );
+    const accepted = await respondToRequest(accepting.id, 'accepted', {
+      mode: meetingMode,
+      detail: meetingDetail.trim(),
+    });
+    if (!accepted) {
+      setMeetingError('Permintaan belum tersimpan. Periksa koneksi dan coba lagi.');
+      return;
+    }
     closeMeeting();
     setTab('Active');
   };
@@ -151,13 +173,31 @@ export default function SwapsScreen() {
 
         {/* Swap cards */}
         <View style={styles.cardList}>
-          {visible.map((request) => {
-            const student = students.find((s) => s.id === request.studentId)!;
+          {swapsLoading && <Text style={styles.emptyBody}>Memuat data swap...</Text>}
+          {swapsError && (
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => { void reloadSwaps(); }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyBody}>{swapsError} Ketuk untuk mencoba lagi.</Text>
+            </TouchableOpacity>
+          )}
+          {!swapsLoading && !swapsError && visible.map((request) => {
+            const student = getPartner(request.studentId);
             return (
               <View key={request.id} style={styles.swapCard}>
                 {/* Person row */}
                 <View style={styles.personRow}>
-                  <Image source={{ uri: student.image }} style={styles.avatar} />
+                  {student.image ? (
+                    <Image source={{ uri: student.image }} style={styles.avatar} />
+                  ) : (
+                    <View style={[styles.avatar, styles.avatarPlaceholder]}>
+                      <Text style={styles.avatarInitial}>
+                        {student.name.slice(0, 1).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
                   <View style={styles.personInfo}>
                     <Text style={styles.personName}>{student.name}</Text>
                     <Text style={styles.personSub}>
@@ -175,6 +215,8 @@ export default function SwapsScreen() {
                         : request.status === 'Completed'
                         ? 'green'
                         : request.status === 'Declined'
+                        ? 'gray'
+                        : request.status === 'Cancelled'
                         ? 'gray'
                         : 'lavender'
                     }
@@ -303,7 +345,7 @@ export default function SwapsScreen() {
                     <View style={styles.actionButtons}>
                       <TouchableOpacity
                         style={styles.declineButton}
-                        onPress={() => update(request.id, 'Declined')}
+                        onPress={() => { void declineRequest(request.id); }}
                       >
                         <Text style={styles.declineText}>Decline</Text>
                       </TouchableOpacity>
@@ -314,6 +356,15 @@ export default function SwapsScreen() {
                         <Text style={styles.acceptText}>Accept</Text>
                       </TouchableOpacity>
                     </View>
+                  )}
+
+                  {request.direction === 'outgoing' && request.status === 'Pending' && (
+                    <TouchableOpacity
+                      style={styles.declineButton}
+                      onPress={() => { void cancelRequest(request.id); }}
+                    >
+                      <Text style={styles.declineText}>Cancel request</Text>
+                    </TouchableOpacity>
                   )}
 
                   {/* Accepted status: Complete & Rate Button */}
@@ -335,7 +386,7 @@ export default function SwapsScreen() {
             );
           })}
 
-          {visible.length === 0 && (
+          {!swapsLoading && !swapsError && visible.length === 0 && (
             <View style={styles.emptyState}>
               <View style={styles.emptyIcon}>
                 <Icon name="swap" size={28} color={Colors.muted} />
@@ -399,7 +450,7 @@ export default function SwapsScreen() {
 
               <Text style={styles.modalIntro}>
                 Choose a learning format with{' '}
-                {students.find((s) => s.id === accepting.studentId)?.name} and add the session
+                {getPartner(accepting.studentId).name} and add the session
                 details.
               </Text>
 
@@ -500,30 +551,29 @@ export default function SwapsScreen() {
       <RatingModal
         visible={!!ratingTarget}
         swap={ratingTarget}
-        student={students.find((s) => s.id === ratingTarget?.studentId)}
+        student={ratingTarget ? getPartner(ratingTarget.studentId) : undefined}
         onClose={() => {
           setRatingTarget(null);
           setIsCompleting(false);
         }}
-        onSubmit={(rating, review, tags) => {
-          if (!ratingTarget) return;
+        onSubmit={async (rating, review, tags) => {
+          if (!ratingTarget) return false;
+          let saved: boolean;
           if (isCompleting) {
-            completeSwap(ratingTarget.id, rating, review, tags);
-            setTab('Completed');
+            saved = await completeSwap(ratingTarget.id, rating, review, tags);
+            if (saved) setTab('Completed');
           } else {
-            rateSwap(ratingTarget.id, rating, review, tags);
+            saved = await rateSwap(ratingTarget.id, rating, review, tags);
           }
-          setRatingTarget(null);
-          setIsCompleting(false);
+          return saved;
         }}
         onCompleteWithoutRating={
           isCompleting
-            ? () => {
-                if (!ratingTarget) return;
-                completeSwap(ratingTarget.id);
-                setRatingTarget(null);
-                setIsCompleting(false);
-                setTab('Completed');
+            ? async () => {
+                if (!ratingTarget) return false;
+                const saved = await completeSwap(ratingTarget.id);
+                if (saved) setTab('Completed');
+                return saved;
               }
             : undefined
         }
@@ -576,6 +626,15 @@ const styles = StyleSheet.create({
   },
   segmentBadgeText: { color: Colors.white, fontSize: 12, fontWeight: '800' },
   cardList: { gap: 13 },
+  retryButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    backgroundColor: Colors.white,
+  },
   swapCard: {
     backgroundColor: Colors.white,
     borderRadius: Radius.lg,
@@ -592,6 +651,17 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 2,
     borderColor: Colors.white,
+  },
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.lavenderLight,
+  },
+  avatarInitial: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.lavenderDark,
   },
   personInfo: { flex: 1 },
   personName: { fontFamily: Typography.fontFamily, fontSize: 15, fontWeight: '700', color: Colors.ink },

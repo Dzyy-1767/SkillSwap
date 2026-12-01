@@ -2,7 +2,7 @@ import type { Student } from '@/constants/types';
 
 export const students: Student[] = [
   {
-    id: 1,
+    id: 'mock-student-1',
     name: 'Maya Chen',
     major: 'Computer Science',
     year: '3rd year',
@@ -18,7 +18,7 @@ export const students: Student[] = [
     color: '#4F6EF7',
   },
   {
-    id: 2,
+    id: 'mock-student-2',
     name: 'Jordan Williams',
     major: 'Media Studies',
     year: '2nd year',
@@ -34,7 +34,7 @@ export const students: Student[] = [
     color: '#958CE8',
   },
   {
-    id: 3,
+    id: 'mock-student-3',
     name: 'Sofia Rivera',
     major: 'International Relations',
     year: '4th year',
@@ -50,7 +50,7 @@ export const students: Student[] = [
     color: '#F4845F',
   },
   {
-    id: 4,
+    id: 'mock-student-4',
     name: 'Noah Patel',
     major: 'Music Technology',
     year: '3rd year',
@@ -66,7 +66,7 @@ export const students: Student[] = [
     color: '#34C98E',
   },
   {
-    id: 5,
+    id: 'mock-student-5',
     name: 'Aisha Brooks',
     major: 'Visual Communication',
     year: '2nd year',

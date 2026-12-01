@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Shadow, Typography } from '@/constants/theme';
-import { students } from '@/constants/data';
 import { useAppContext } from '@/context/AppContext';
 import { Icon } from '@/components/Icon';
 import { StudentCard } from '@/components/StudentCard';
@@ -23,7 +22,16 @@ import { Toast } from '@/components/Toast';
 const FILTERS = ['All skills', 'Design', 'Languages', 'Tech', 'Music'] as const;
 
 export default function DiscoverScreen() {
-  const { selected, setSelected, toast, submitRequest } = useAppContext();
+  const {
+    students,
+    discoverLoading,
+    discoverError,
+    reloadDiscover,
+    selected,
+    setSelected,
+    toast,
+    submitRequest,
+  } = useAppContext();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<typeof FILTERS[number]>('All skills');
 
@@ -41,7 +49,7 @@ export default function DiscoverScreen() {
         (filter === 'Music' && /guitar|music|piano/.test(searchable));
       return searchable.includes(q) && filterMatch;
     });
-  }, [query, filter]);
+  }, [filter, query, students]);
 
   return (
     <View style={styles.root}>
@@ -110,10 +118,20 @@ export default function DiscoverScreen() {
         </View>
 
         <View style={styles.cardList}>
-          {filtered.map((s) => (
+          {discoverLoading && <Text style={styles.emptyBody}>Memuat profil mahasiswa...</Text>}
+          {discoverError && (
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => { void reloadDiscover(); }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyBody}>{discoverError} Ketuk untuk mencoba lagi.</Text>
+            </TouchableOpacity>
+          )}
+          {!discoverLoading && !discoverError && filtered.map((s) => (
             <StudentCard key={s.id} student={s} onView={() => setSelected(s)} />
           ))}
-          {!filtered.length && (
+          {!discoverLoading && !discoverError && !filtered.length && (
             <View style={styles.emptyState}>
               <View style={styles.emptyIcon}>
                 <Icon name="search" size={28} color={Colors.lavenderDark} />
@@ -131,7 +149,7 @@ export default function DiscoverScreen() {
         <ProfileSheet
           student={selected}
           onClose={() => setSelected(null)}
-          onRequest={() => submitRequest(selected)}
+          onRequest={() => { void submitRequest(selected); }}
         />
       )}
       {toast ? <Toast message={toast} /> : null}
@@ -235,6 +253,15 @@ const styles = StyleSheet.create({
     color: Colors.muted,
   },
   cardList: { gap: 13 },
+  retryButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.line,
+  },
   emptyState: {
     alignItems: 'center',
     paddingVertical: 48,

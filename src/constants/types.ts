@@ -2,7 +2,7 @@ export type Screen = 'home' | 'discover' | 'swaps' | 'profile';
 export type AuthMode = 'login' | 'register';
 
 export type Student = {
-  id: number;
+  id: string;
   name: string;
   major: string;
   year: string;
@@ -10,20 +10,20 @@ export type Student = {
   teaches: string[];
   learns: string[];
   match: number;
-  rating: string;
-  sessions: number;
+  rating?: string;
+  sessions?: number;
   bio: string;
   availability: string;
   color: string;
 };
 
 export type SwapRequest = {
-  id: number;
-  studentId: number;
+  id: string;
+  studentId: string;
   direction: 'incoming' | 'outgoing';
   give: string;
   get: string;
-  status: 'Pending' | 'Accepted' | 'Declined' | 'Completed';
+  status: 'Pending' | 'Accepted' | 'Declined' | 'Cancelled' | 'Completed';
   date: string;
   meetingMode?: 'Offline' | 'Online';
   meetingDetail?: string;

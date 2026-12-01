@@ -14,7 +14,7 @@ SkillSwap adalah aplikasi mobile peer-to-peer skill exchange berbasis **Expo (Re
 - **Secure Storage:** `expo-secure-store` dengan fallback AES encryption
 - **Icons & Graphics:** `react-native-svg`
 - **Language:** TypeScript 6 (Strict Type Checking)
-- **State Management:** Modular React Contexts (`AuthContext`, `SwapContext`, `UIContext`)
+- **State Management:** React Context for app/auth state and custom hooks for profile data
 
 ---
 
@@ -48,9 +48,9 @@ src/
 │   ├── notifications/    # Komponen panel notifikasi
 │   └── ...
 │
-├── context/              # Modular React Contexts (Auth, Swap, UI)
-├── hooks/                # Custom hooks (useProfile, useSwapActions, useNotifications)
-├── services/             # Integrasi Supabase, auth, profil, dan swap service
+├── context/              # AppContext for auth, profile, Discover, and swap state
+├── hooks/                # Custom hooks (useProfile, useNotifications)
+├── services/             # Supabase auth, profile, discovery, and swap services
 ├── constants/            # Design tokens (theme), types, dan katalog data
 │   └── mock/             # Data mock terisolasi
 └── utils/                # Helper validasi dan format tanggal
@@ -70,16 +70,13 @@ npm install
 ```
 
 ### 3. Konfigurasi Environment Variables
-Salin file `.env.example` menjadi `.env` dan masukkan konfigurasi Supabase Anda:
-```bash
-cp .env.example .env
-```
-
-Isi variabel berikut di `.env`:
+Buat file `.env` di root repository dan masukkan konfigurasi Supabase Anda:
 ```env
 EXPO_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ```
+
+Gunakan Supabase publishable key (`sb_publishable_...`) atau anon key lama; jangan pernah gunakan `service_role` key di aplikasi.
 
 ### 4. Menjalankan Aplikasi
 ```bash
@@ -163,3 +160,7 @@ Lalu push branch dan atur upstream:
 ```bash
 git push -u origin waode-sinta-nur-dzakiyyah
 ```
+
+## Rencana Sprint 2
+
+Sprint 2 berfokus pada menghubungkan Discover dan siklus pertukaran skill ke Supabase, termasuk pengujian RLS lintas pengguna. Lihat [rencana Sprint 2](./docs/sprint-02-supabase-auth.md) untuk backlog, kriteria penerimaan, risiko, dan checklist pengujian.

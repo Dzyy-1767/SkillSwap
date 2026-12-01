@@ -1,55 +1,339 @@
 import type { Student, SwapRequest } from '@/constants/types';
+import { getSupabaseClient } from '@/services/supabase';
+
+type SwapStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'completed';
+type MeetingMode = 'Offline' | 'Online';
+
+type SwapRow = {
+  id: string;
+  requester_id: string;
+  recipient_id: string;
+  skill_offered: string;
+  skill_requested: string;
+  status: SwapStatus;
+  meeting_mode: MeetingMode | null;
+  meeting_detail: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+};
+
+type ProfileRow = {
+  id: string;
+  full_name: string;
+  major: string;
+  academic_year: string;
+  avatar_url: string | null;
+  bio: string;
+  availability: string;
+};
+
+type RatingRow = {
+  swap_id: string;
+  stars: number;
+  review: string;
+  feedback_tags: string[];
+};
+
+export type SwapListResult = {
+  requests: SwapRequest[];
+  partnersById: Record<string, Student>;
+};
+
+const SWAP_COLUMNS =
+  'id,requester_id,recipient_id,skill_offered,skill_requested,status,meeting_mode,meeting_detail,created_at,updated_at,completed_at';
+
+async function getSignedInUser() {
+  const { data, error } = await getSupabaseClient().auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('A signed-in user is required');
+  return data.user;
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function mapStatus(status: SwapStatus): SwapRequest['status'] {
+  switch (status) {
+    case 'pending':
+      return 'Pending';
+    case 'accepted':
+      return 'Accepted';
+    case 'declined':
+      return 'Declined';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'completed':
+      return 'Completed';
+  }
+}
+
+function mapPartner(profile: ProfileRow): Student {
+  return {
+    id: profile.id,
+    name: profile.full_name || 'SkillSwap member',
+    major: profile.major || '',
+    year: profile.academic_year || '',
+    image: profile.avatar_url || '',
+    teaches: [],
+    learns: [],
+    match: 0,
+    bio: profile.bio || '',
+    availability: profile.availability || '',
+    color: '#e4e0ff',
+  };
+}
 
 export const swapService = {
-  createRequest(student: Student, fromSkill = 'Presentation design'): SwapRequest {
-    return {
-      id: Date.now(),
-      studentId: student.id,
-      direction: 'outgoing',
-      give: fromSkill,
-      get: student.teaches[0] ?? 'General Knowledge',
-      status: 'Pending',
-      date: 'Sent just now',
+  async listMySwaps(): Promise<SwapListResult> {
+    const client = getSupabaseClient();
+    const user = await getSignedInUser();
+    const [outgoingResult, incomingResult] = await Promise.all([
+      client
+        .from('swaps')
+        .select(SWAP_COLUMNS)
+        .eq('requester_id', user.id)
+        .order('created_at', { ascending: false }),
+      client
+        .from('swaps')
+        .select(SWAP_COLUMNS)
+        .eq('recipient_id', user.id)
+        .order('created_at', { ascending: false }),
+    ]);
+
+    if (outgoingResult.error) throw outgoingResult.error;
+    if (incomingResult.error) throw incomingResult.error;
+
+    const rows: SwapRow[] = [
+      ...(outgoingResult.data ?? []),
+      ...(incomingResult.data ?? []),
+    ];
+    rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    if (!rows.length) return { requests: [], partnersById: {} };
+
+    const partnerIds = [...new Set(
+      rows.map((row) =>
+        row.requester_id === user.id ? row.recipient_id : row.requester_id
+      )
+    )];
+    const { data: profileData, error: profileError } = await client
+      .from('profiles')
+      .select('id,full_name,major,academic_year,avatar_url,bio,availability')
+      .in('id', partnerIds);
+    if (profileError) throw profileError;
+
+    const partnersById: Record<string, Student> = {};
+    for (const profile of (profileData ?? []) as ProfileRow[]) {
+      partnersById[profile.id] = mapPartner(profile);
+    }
+
+    const completedIds = rows
+      .filter((row) => row.status === 'completed')
+      .map((row) => row.id);
+    const ratingsBySwapId = new Map<string, RatingRow>();
+    if (completedIds.length) {
+      const { data: ratingData, error: ratingError } = await client
+        .from('ratings')
+        .select('swap_id,stars,review,feedback_tags')
+        .eq('reviewer_id', user.id)
+        .in('swap_id', completedIds);
+      if (ratingError) throw ratingError;
+      for (const rating of (ratingData ?? []) as RatingRow[]) {
+        ratingsBySwapId.set(rating.swap_id, rating);
+      }
+    }
+
+    const requests = rows.map((row): SwapRequest => {
+      const isOutgoing = row.requester_id === user.id;
+      const rating = ratingsBySwapId.get(row.id);
+      return {
+        id: row.id,
+        studentId: isOutgoing ? row.recipient_id : row.requester_id,
+        direction: isOutgoing ? 'outgoing' : 'incoming',
+        give: isOutgoing ? row.skill_offered : row.skill_requested,
+        get: isOutgoing ? row.skill_requested : row.skill_offered,
+        status: mapStatus(row.status),
+        date: formatDate(row.created_at),
+        meetingMode: row.meeting_mode ?? undefined,
+        meetingDetail: row.meeting_detail ?? undefined,
+        rating: rating?.stars,
+        review: rating?.review || undefined,
+        feedbackTags: rating?.feedback_tags ?? undefined,
+        completedAt: row.status === 'completed'
+          ? formatDate(row.completed_at ?? row.updated_at)
+          : undefined,
+      };
+    });
+
+    return { requests, partnersById };
+  },
+
+  async createRequest(
+    recipientId: string,
+    skillOffered: string,
+    skillRequested: string
+  ): Promise<void> {
+    const client = getSupabaseClient();
+    const user = await getSignedInUser();
+    const offered = skillOffered.trim();
+    const requested = skillRequested.trim();
+    if (recipientId === user.id) throw new Error('Cannot request a swap with yourself');
+    if (
+      offered.length < 1 ||
+      offered.length > 80 ||
+      requested.length < 1 ||
+      requested.length > 80
+    ) {
+      throw new Error('Swap skills must be between 1 and 80 characters');
+    }
+
+    const { data: existing, error: existingError } = await client
+      .from('swaps')
+      .select('id')
+      .eq('requester_id', user.id)
+      .eq('recipient_id', recipientId)
+      .eq('status', 'pending')
+      .maybeSingle();
+    if (existingError) throw existingError;
+    if (existing) throw new Error('A pending request already exists for this student');
+
+    const { error } = await client.from('swaps').insert({
+      requester_id: user.id,
+      recipient_id: recipientId,
+      skill_offered: offered,
+      skill_requested: requested,
+    });
+    if (error) throw error;
+  },
+
+  async respondToRequest(
+    id: string,
+    status: 'accepted' | 'declined',
+    meeting?: { mode: MeetingMode; detail: string }
+  ): Promise<void> {
+    const client = getSupabaseClient();
+    await getSignedInUser();
+    let update: {
+      status: 'accepted' | 'declined';
+      meeting_mode?: MeetingMode;
+      meeting_detail?: string;
     };
+    if (status === 'accepted') {
+      const detail = meeting?.detail.trim() ?? '';
+      if (!meeting || !detail || detail.length > 1000) {
+        throw new Error('A valid meeting mode and detail are required');
+      }
+      if (meeting.mode === 'Online' && !/^https?:\/\/.+/i.test(detail)) {
+        throw new Error('Online meeting details must be a complete URL');
+      }
+      update = {
+          status,
+          meeting_mode: meeting.mode,
+          meeting_detail: detail,
+        };
+    } else {
+      update = { status };
+    }
+    const { data, error } = await client
+      .from('swaps')
+      .update(update)
+      .eq('id', id)
+      .eq('status', 'pending')
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('This pending swap request is no longer available');
   },
 
-  completeSwap(
-    requests: SwapRequest[],
-    id: number,
-    rating?: number,
-    review?: string,
-    feedbackTags?: string[]
-  ): SwapRequest[] {
-    return requests.map((item) =>
-      item.id === id
-        ? {
-            ...item,
-            status: 'Completed',
-            rating: rating ?? item.rating,
-            review: review ?? item.review,
-            feedbackTags: feedbackTags ?? item.feedbackTags,
-            completedAt: 'Just now',
-          }
-        : item
-    );
+  async cancelRequest(id: string): Promise<void> {
+    const client = getSupabaseClient();
+    const user = await getSignedInUser();
+    const { data, error } = await client
+      .from('swaps')
+      .update({ status: 'cancelled' })
+      .eq('id', id)
+      .eq('requester_id', user.id)
+      .eq('status', 'pending')
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('This pending swap request can no longer be cancelled');
   },
 
-  rateSwap(
-    requests: SwapRequest[],
-    id: number,
-    rating: number,
-    review?: string,
-    feedbackTags?: string[]
-  ): SwapRequest[] {
-    return requests.map((item) =>
-      item.id === id
-        ? {
-            ...item,
-            rating,
-            review: review ?? item.review,
-            feedbackTags: feedbackTags ?? item.feedbackTags,
-          }
-        : item
-    );
+  async completeRequest(id: string): Promise<void> {
+    const client = getSupabaseClient();
+    await getSignedInUser();
+    const { data, error } = await client
+      .from('swaps')
+      .update({ status: 'completed' })
+      .eq('id', id)
+      .eq('status', 'accepted')
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('Only an accepted swap can be completed');
+  },
+
+  async saveRating(
+    id: string,
+    stars: number,
+    review: string,
+    feedbackTags: string[]
+  ): Promise<void> {
+    const client = getSupabaseClient();
+    const user = await getSignedInUser();
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+      throw new Error('Rating must be between one and five stars');
+    }
+    if (review.length > 2000) throw new Error('Review is too long');
+    const { data: swap, error: swapError } = await client
+      .from('swaps')
+      .select('requester_id,recipient_id,status')
+      .eq('id', id)
+      .single();
+    if (swapError) throw swapError;
+    if (swap.status !== 'completed') throw new Error('Ratings require a completed swap');
+
+    const revieweeId = swap.requester_id === user.id
+      ? swap.recipient_id
+      : swap.requester_id;
+    const { data: existingRating, error: existingError } = await client
+      .from('ratings')
+      .select('id')
+      .eq('swap_id', id)
+      .eq('reviewer_id', user.id)
+      .maybeSingle();
+    if (existingError) throw existingError;
+
+    if (existingRating) {
+      const { data, error } = await client
+        .from('ratings')
+        .update({
+          stars,
+          review: review.trim(),
+          feedback_tags: feedbackTags,
+        })
+        .eq('id', existingRating.id)
+        .eq('reviewer_id', user.id)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('The existing rating could not be updated');
+      return;
+    }
+
+    const { error } = await client.from('ratings').insert({
+      swap_id: id,
+      reviewer_id: user.id,
+      reviewee_id: revieweeId,
+      stars,
+      review: review.trim(),
+      feedback_tags: feedbackTags,
+    });
+    if (error) throw error;
   },
 };

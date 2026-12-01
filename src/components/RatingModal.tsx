@@ -27,8 +27,8 @@ type Props = {
   swap: SwapRequest | null;
   student?: Student;
   onClose: () => void;
-  onSubmit: (rating: number, review: string, tags: string[]) => void;
-  onCompleteWithoutRating?: () => void;
+  onSubmit: (rating: number, review: string, tags: string[]) => Promise<boolean>;
+  onCompleteWithoutRating?: () => Promise<boolean>;
   isExistingRating?: boolean;
 };
 
@@ -53,8 +53,8 @@ type InnerProps = {
   swap: SwapRequest;
   student?: Student;
   onClose: () => void;
-  onSubmit: (rating: number, review: string, tags: string[]) => void;
-  onCompleteWithoutRating?: () => void;
+  onSubmit: (rating: number, review: string, tags: string[]) => Promise<boolean>;
+  onCompleteWithoutRating?: () => Promise<boolean>;
   isExistingRating?: boolean;
 };
 
@@ -71,6 +71,7 @@ function RatingModalInner({
   const [selectedTags, setSelectedTags] = useState<string[]>(
     swap.feedbackTags ?? ['Sangat Membantu']
   );
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -78,8 +79,18 @@ function RatingModalInner({
     );
   };
 
-  const handleSubmit = () => {
-    onSubmit(rating, review.trim(), selectedTags);
+  const handleSubmit = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    const saved = await onSubmit(rating, review.trim(), selectedTags);
+    if (!saved) setIsSubmitting(false);
+  };
+
+  const handleCompleteWithoutRating = async () => {
+    if (isSubmitting || !onCompleteWithoutRating) return;
+    setIsSubmitting(true);
+    const saved = await onCompleteWithoutRating();
+    if (!saved) setIsSubmitting(false);
   };
 
   return (
@@ -235,8 +246,9 @@ function RatingModalInner({
       <View style={styles.footerActions}>
         {onCompleteWithoutRating && !isExistingRating && (
           <TouchableOpacity
-            style={styles.secondaryBtn}
-            onPress={onCompleteWithoutRating}
+            style={[styles.secondaryBtn, isSubmitting && styles.disabledButton]}
+            onPress={() => { void handleCompleteWithoutRating(); }}
+            disabled={isSubmitting}
             activeOpacity={0.8}
             accessibilityRole="button"
           >
@@ -246,9 +258,11 @@ function RatingModalInner({
         <TouchableOpacity
           style={[
             styles.primaryBtn,
+            isSubmitting && styles.disabledButton,
             (!onCompleteWithoutRating || isExistingRating) && styles.primaryBtnFull,
           ]}
-          onPress={handleSubmit}
+          onPress={() => { void handleSubmit(); }}
+          disabled={isSubmitting}
           activeOpacity={0.85}
           accessibilityRole="button"
         >
@@ -341,12 +355,18 @@ export function RatingModal({
               swap={swap}
               student={student}
               onClose={() => dismiss()}
-              onSubmit={(rating, review, tags) =>
-                dismiss(() => onSubmit(rating, review, tags))
-              }
+              onSubmit={async (rating, review, tags) => {
+                const saved = await onSubmit(rating, review, tags);
+                if (saved) dismiss();
+                return saved;
+              }}
               onCompleteWithoutRating={
                 onCompleteWithoutRating
-                  ? () => dismiss(onCompleteWithoutRating)
+                  ? async () => {
+                      const saved = await onCompleteWithoutRating();
+                      if (saved) dismiss();
+                      return saved;
+                    }
                   : undefined
               }
               isExistingRating={isExistingRating}
@@ -630,6 +650,9 @@ const styles = StyleSheet.create({
   },
   primaryBtnFull: {
     flex: 1,
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   primaryBtnText: {
     fontFamily: Typography.fontFamily,

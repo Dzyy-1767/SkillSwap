@@ -1,63 +1,108 @@
 import { useCallback, useEffect, useState } from 'react';
-import { profileService } from '@/services/profileService';
 import type { UserProfile } from '@/constants/types';
+import { profileService } from '@/services/profileService';
 
 const emptyProfile: UserProfile = {
-  name: '', major: '', year: '', image: '', availability: '', bio: '', teaches: [], learns: [],
+  name: '',
+  major: '',
+  year: '',
+  image: '',
+  availability: '',
+  bio: '',
+  teaches: [],
+  learns: [],
 };
 
-export function useProfile(authUserId?: string | null) {
-  const [profile, setProfile] = useState<UserProfile>(emptyProfile);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+type ProfileState = {
+  userId: string | null;
+  profile: UserProfile;
+  isLoading: boolean;
+  error: string | null;
+};
 
-  const loadProfile = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+function createEmptyProfile(): UserProfile {
+  return { ...emptyProfile, teaches: [], learns: [] };
+}
+
+function loadingState(userId: string): ProfileState {
+  return { userId, profile: createEmptyProfile(), isLoading: true, error: null };
+}
+
+export function useProfile(authUserId?: string | null) {
+  const [state, setState] = useState<ProfileState>({
+    userId: null,
+    profile: createEmptyProfile(),
+    isLoading: true,
+    error: null,
+  });
+  const currentUserId = authUserId ?? null;
+  const isCurrentState = currentUserId !== null && state.userId === currentUserId;
+  const profile = isCurrentState ? state.profile : createEmptyProfile();
+  const isLoading = currentUserId !== null && (!isCurrentState || state.isLoading);
+  const error = isCurrentState ? state.error : null;
+
+  const reload = useCallback(async () => {
+    if (!currentUserId) return;
+    setState((current) => current.userId === currentUserId
+      ? { ...current, isLoading: true, error: null }
+      : loadingState(currentUserId));
     try {
       const data = await profileService.getMyProfile();
-      setProfile(data);
+      setState({ userId: currentUserId, profile: data, isLoading: false, error: null });
     } catch {
-      setError('Profil belum dapat dimuat. Periksa koneksi lalu coba lagi.');
-    } finally {
-      setIsLoading(false);
+      setState((current) => ({
+        userId: currentUserId,
+        profile: current.userId === currentUserId ? current.profile : createEmptyProfile(),
+        isLoading: false,
+        error: 'Profil tidak dapat dimuat dari Supabase. Periksa setup database lalu coba lagi.',
+      }));
     }
-  }, []);
+  }, [currentUserId]);
 
   const saveProfile = useCallback(async (updated: UserProfile) => {
-    setIsLoading(true);
+    if (!currentUserId) throw new Error('You must be signed in to save a profile');
+
+    setState((current) => current.userId === currentUserId
+      ? { ...current, isLoading: true, error: null }
+      : loadingState(currentUserId));
     try {
       await profileService.saveMyProfile(updated);
-      setProfile(updated);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      setIsLoading(false);
+      setState({ userId: currentUserId, profile: updated, isLoading: false, error: null });
+    } catch (cause) {
+      setState((current) => ({
+        userId: currentUserId,
+        profile: current.userId === currentUserId ? current.profile : createEmptyProfile(),
+        isLoading: false,
+        error: 'Profil belum tersimpan. Periksa koneksi dan kebijakan database.',
+      }));
+      throw cause;
     }
-  }, []);
+  }, [currentUserId]);
 
   useEffect(() => {
-    let mounted = true;
-    if (authUserId) {
-      void profileService.getMyProfile()
-        .then((data) => {
-          if (mounted) {
-            setProfile(data);
-            setError(null);
-          }
-        })
-        .catch(() => {
-          if (mounted) setError('Profil belum dapat dimuat. Periksa koneksi lalu coba lagi.');
-        })
-        .finally(() => {
-          if (mounted) setIsLoading(false);
-        });
-    }
-    return () => {
-      mounted = false;
-    };
-  }, [authUserId]);
+    if (!currentUserId) return;
+    let active = true;
+    void profileService.getMyProfile()
+      .then((data) => {
+        if (active) {
+          setState({ userId: currentUserId, profile: data, isLoading: false, error: null });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setState({
+            userId: currentUserId,
+            profile: createEmptyProfile(),
+            isLoading: false,
+            error: 'Profil tidak dapat dimuat dari Supabase. Periksa setup database lalu coba lagi.',
+          });
+        }
+      });
 
-  return { profile, setProfile, isLoading, error, saveProfile, reload: loadProfile };
+    return () => {
+      active = false;
+    };
+  }, [currentUserId]);
+
+  return { profile, isLoading, error, saveProfile, reload };
 }
