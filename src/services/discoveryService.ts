@@ -1,4 +1,5 @@
 import type { Student, UserProfile } from '@/constants/types';
+import { resolveAvatarUrls } from '@/services/avatarService';
 import { throwApiErrorIfPresent } from '@/services/apiError';
 import { ratingService } from '@/services/ratingService';
 import { getSupabaseClient } from '@/services/supabase';
@@ -68,9 +69,10 @@ export const discoveryService = {
       .in('user_id', profiles.map((profile) => profile.id));
     throwApiErrorIfPresent(skillResult);
     const skillData = skillResult.data;
-    const ratingSummaries = await ratingService.getPublicSummaries(
-      profiles.map((profile) => profile.id)
-    );
+    const [ratingSummaries, avatarUrls] = await Promise.all([
+      ratingService.getPublicSummaries(profiles.map((profile) => profile.id)),
+      resolveAvatarUrls(profiles.map((profile) => profile.avatar_url)),
+    ]);
 
     const skillsByUser = new Map<string, SkillRow[]>();
     for (const skill of (skillData ?? []) as SkillRow[]) {
@@ -93,7 +95,7 @@ export const discoveryService = {
         name: profile.full_name || 'SkillSwap member',
         major: profile.major || '',
         year: profile.academic_year || '',
-        image: profile.avatar_url || '',
+        image: profile.avatar_url ? avatarUrls.get(profile.avatar_url) ?? '' : '',
         teaches,
         learns,
         match: getMatchScore(ownProfile, teaches, learns),

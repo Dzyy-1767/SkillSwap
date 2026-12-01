@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { UserProfile } from '@/constants/types';
+import { saveMyAvatar, type SavedAvatar } from '@/services/avatarService';
 import { getApiErrorMessage } from '@/services/apiError';
 import { profileService } from '@/services/profileService';
 
@@ -86,6 +87,23 @@ export function useProfile(authUserId?: string | null) {
     }
   }, [currentUserId]);
 
+  const saveAvatar = useCallback(async (base64: string): Promise<SavedAvatar> => {
+    if (!currentUserId) throw new Error('You must be signed in to save a profile photo');
+    const savedAvatar = await saveMyAvatar(base64);
+    setState((current) => current.userId === currentUserId
+      ? {
+          ...current,
+          profile: {
+            ...current.profile,
+            image: savedAvatar.image,
+            avatarPath: savedAvatar.path,
+          },
+          error: null,
+        }
+      : current);
+    return savedAvatar;
+  }, [currentUserId]);
+
   useEffect(() => {
     if (!currentUserId) return;
     let active = true;
@@ -114,5 +132,5 @@ export function useProfile(authUserId?: string | null) {
     };
   }, [currentUserId]);
 
-  return { profile, isLoading, error, saveProfile, reload };
+  return { profile, isLoading, error, saveProfile, saveAvatar, reload };
 }

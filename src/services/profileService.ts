@@ -1,4 +1,5 @@
 import type { UserProfile } from '@/constants/types';
+import { resolveAvatarUrls } from '@/services/avatarService';
 import { throwApiErrorIfPresent } from '@/services/apiError';
 import { getSupabaseClient } from '@/services/supabase';
 
@@ -20,9 +21,14 @@ export const profileService = {
     const { data } = profileResult;
     const { data: skills } = skillsResult;
     if (!data) throw new Error('Profile record is missing for the signed-in user');
+    const avatarUrls = await resolveAvatarUrls([data.avatar_url]);
     return {
       name: data.full_name ?? '', major: data.major ?? '', year: data.academic_year ?? '',
-      image: data.avatar_url ?? '', availability: data.availability ?? '', bio: data.bio ?? '',
+      image: data.avatar_url ? avatarUrls.get(data.avatar_url) ?? '' : '',
+      avatarPath: data.avatar_url && !/^https?:\/\//i.test(data.avatar_url)
+        ? data.avatar_url
+        : undefined,
+      availability: data.availability ?? '', bio: data.bio ?? '',
       teaches: (skills ?? []).filter((skill) => skill.skill_type === 'teaches').map((skill) => skill.skill_name),
       learns: (skills ?? []).filter((skill) => skill.skill_type === 'learns').map((skill) => skill.skill_name),
     };
@@ -35,7 +41,7 @@ export const profileService = {
     const userId = authData.user.id;
     const profileResult = await client.from('profiles').update({
       full_name: profile.name.trim(), major: profile.major.trim(),
-      academic_year: profile.year.trim(), avatar_url: profile.image || null,
+      academic_year: profile.year.trim(), avatar_url: profile.avatarPath || profile.image || null,
       availability: profile.availability.trim(), bio: profile.bio.trim(),
     }).eq('id', userId).select('id').maybeSingle();
     throwApiErrorIfPresent(profileResult);

@@ -40,6 +40,7 @@ export type UserProfile = {
   major: string;
   year: string;
   image: string;
+  avatarPath?: string;
   availability: string;
   bio: string;
   teaches: string[];

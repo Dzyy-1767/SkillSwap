@@ -5,7 +5,7 @@ type ErrorDetails = {
   message?: string;
   code?: string;
   status?: number;
-  statusCode?: number;
+  statusCode?: number | string;
   cause?: unknown;
 };
 
@@ -50,7 +50,8 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
   const details = readErrorDetails(error);
   const cause = readErrorDetails(details.cause);
   const message = [details.message, cause.message].filter(Boolean).join(' ').toLowerCase();
-  const status = details.status ?? details.statusCode ?? cause.status ?? cause.statusCode;
+  const statusValue = details.status ?? details.statusCode ?? cause.status ?? cause.statusCode;
+  const status = typeof statusValue === 'string' ? Number(statusValue) : statusValue;
 
   if (
     message.includes(API_REQUEST_TIMEOUT_TOKEN.toLowerCase()) ||

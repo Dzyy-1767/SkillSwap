@@ -46,6 +46,7 @@ type AppContextValue = {
     feedbackTags?: string[]
   ) => Promise<boolean>;
   saveProfile: (profile: UserProfile) => Promise<boolean>;
+  saveAvatar: (base64: string) => Promise<boolean>;
   reloadProfile: () => Promise<void>;
   reloadDiscover: () => Promise<boolean>;
   reloadSwaps: () => Promise<boolean>;
@@ -97,6 +98,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isLoading: profileLoading,
     error: profileError,
     saveProfile: saveProfileToSupabase,
+    saveAvatar: saveAvatarToSupabase,
     reload: reloadProfile,
   } = useProfile(authUser?.id);
   const isAuthenticated = Boolean(authUser);
@@ -319,6 +321,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [reloadProfile, saveProfileToSupabase, showToast]);
 
+  const saveAvatar = useCallback(async (base64: string): Promise<boolean> => {
+    try {
+      const saved = await saveAvatarToSupabase(base64);
+      showToast(saved.oldAvatarCleanupFailed
+        ? 'Foto profil tersimpan, tetapi foto lama belum dapat dihapus.'
+        : 'Foto profil berhasil diperbarui.');
+      void reloadDiscover();
+      void reloadSwaps();
+      return true;
+    } catch (error) {
+      showToast(getApiErrorMessage(
+        error,
+        'Foto profil belum tersimpan. Periksa koneksi dan kebijakan Storage.'
+      ));
+      return false;
+    }
+  }, [reloadDiscover, reloadSwaps, saveAvatarToSupabase, showToast]);
+
   const submitRequest = useCallback(async (student: Student): Promise<boolean> => {
     const ownSkill = profile.teaches.find((skill) =>
       student.learns.includes(skill)
@@ -472,6 +492,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         completeSwap,
         rateSwap,
         saveProfile,
+        saveAvatar,
         reloadProfile,
         reloadDiscover,
         reloadSwaps,

@@ -180,3 +180,7 @@ Login, JWT/access token, session storage terenkripsi, protected route, RLS, dan 
 ## Week 6 — HTTP dan network resilience
 
 Request Supabase memiliki timeout, error HTTP/jaringan yang dibedakan, banner offline, retry manual, dan refresh otomatis untuk request baca setelah koneksi pulih. Lihat [panduan Week 6](./docs/week-06-http-network-resilience.md) untuk perilaku dan checklist pengujian Expo Go.
+
+## Week 7 — Foto profil dari kamera
+
+Foto profil dapat diambil dari kamera, dipratinjau, lalu diunggah ke bucket privat Supabase Storage dan ditampilkan pada Profile/Discover. Lihat [panduan Week 7](./docs/week-07-profile-camera.md) untuk migrasi bucket dan checklist pengujian.

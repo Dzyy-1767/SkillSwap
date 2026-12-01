@@ -1,4 +1,5 @@
 import type { Student, SwapRequest } from '@/constants/types';
+import { resolveAvatarUrls } from '@/services/avatarService';
 import { throwApiErrorIfPresent } from '@/services/apiError';
 import { getSupabaseClient } from '@/services/supabase';
 
@@ -74,13 +75,13 @@ function mapStatus(status: SwapStatus): SwapRequest['status'] {
   }
 }
 
-function mapPartner(profile: ProfileRow): Student {
+function mapPartner(profile: ProfileRow, image: string): Student {
   return {
     id: profile.id,
     name: profile.full_name || 'SkillSwap member',
     major: profile.major || '',
     year: profile.academic_year || '',
-    image: profile.avatar_url || '',
+    image,
     teaches: [],
     learns: [],
     match: 0,
@@ -128,10 +129,15 @@ export const swapService = {
       .in('id', partnerIds);
     throwApiErrorIfPresent(profileResult);
     const profileData = profileResult.data;
+    const profileRows = (profileData ?? []) as ProfileRow[];
+    const avatarUrls = await resolveAvatarUrls(profileRows.map((profile) => profile.avatar_url));
 
     const partnersById: Record<string, Student> = {};
-    for (const profile of (profileData ?? []) as ProfileRow[]) {
-      partnersById[profile.id] = mapPartner(profile);
+    for (const profile of profileRows) {
+      partnersById[profile.id] = mapPartner(
+        profile,
+        profile.avatar_url ? avatarUrls.get(profile.avatar_url) ?? '' : ''
+      );
     }
 
     const completedIds = rows
