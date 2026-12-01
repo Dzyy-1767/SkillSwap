@@ -172,3 +172,7 @@ Sprint 3 mencakup chat real-time, notifikasi in-app, ringkasan rating publik, da
 ## Week 4 — REST API
 
 Integrasi API memakai REST API Supabase melalui `@supabase/supabase-js`, dengan DTO dan pemetaan data pada service serta UI dinamis untuk loading/error/data. Lihat [panduan Week 4](./docs/week-04-rest-api-integration.md) untuk endpoint, metode HTTP, contoh JSON, dan checklist uji Expo Go.
+
+## Week 5 — Token authentication
+
+Login, JWT/access token, session storage terenkripsi, protected route, RLS, dan logout menggunakan Supabase Auth. Lihat [panduan Week 5](./docs/week-05-token-authentication.md) untuk alur token dan checklist uji request terautentikasi/tanpa autentikasi di Expo Go.
