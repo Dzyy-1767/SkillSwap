@@ -1,0 +1,118 @@
+import { getSupabaseClient } from '@/services/supabase';
+
+export type NotificationType =
+  | 'swap_request'
+  | 'swap_accepted'
+  | 'swap_declined'
+  | 'swap_cancelled'
+  | 'swap_completed'
+  | 'new_message';
+
+export type Notification = {
+  id: string;
+  notification_type: NotificationType;
+  title: string;
+  body: string;
+  related_swap_id: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type NotificationItem = {
+  id: string;
+  title: string;
+  detail: string;
+  time: string;
+  read: boolean;
+  icon: 'swap' | 'check' | 'calendar' | 'message' | 'close';
+  relatedSwapId: string | null;
+};
+
+function formatRelativeTime(value: string): string {
+  const timestamp = Date.parse(value);
+  if (Number.isNaN(timestamp)) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+  if (minutes < 1) return 'Baru saja';
+  if (minutes < 60) return `${minutes} menit lalu`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} jam lalu`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} hari lalu`;
+  return new Date(timestamp).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+}
+
+function mapIcon(type: NotificationType): NotificationItem['icon'] {
+  if (type === 'new_message') return 'message';
+  if (type === 'swap_request') return 'swap';
+  if (type === 'swap_declined' || type === 'swap_cancelled') return 'close';
+  return 'check';
+}
+
+function mapNotification(notification: Notification): NotificationItem {
+  return {
+    id: notification.id,
+    title: notification.title,
+    detail: notification.body,
+    time: formatRelativeTime(notification.created_at),
+    read: notification.read_at !== null,
+    icon: mapIcon(notification.notification_type),
+    relatedSwapId: notification.related_swap_id,
+  };
+}
+
+export const notificationService = {
+  async listMine(userId: string): Promise<NotificationItem[]> {
+    const { data, error } = await getSupabaseClient()
+      .from('notifications')
+      .select('id,notification_type,title,body,related_swap_id,read_at,created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(40);
+    if (error) throw error;
+    return ((data ?? []) as Notification[]).map(mapNotification);
+  },
+
+  async markRead(userId: string, notificationId: string): Promise<void> {
+    const { error } = await getSupabaseClient()
+      .from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('id', notificationId)
+      .eq('user_id', userId)
+      .is('read_at', null);
+    if (error) throw error;
+  },
+
+  async markAllRead(userId: string): Promise<void> {
+    const { error } = await getSupabaseClient()
+      .from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('user_id', userId)
+      .is('read_at', null);
+    if (error) throw error;
+  },
+
+  subscribe(userId: string, onChange: () => void, onError?: () => void): () => void {
+    const client = getSupabaseClient();
+    const channel = client
+      .channel(`notifications:${userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${userId}`,
+        },
+        onChange
+      )
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onError?.();
+      });
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  },
+};
+
+export { formatRelativeTime };

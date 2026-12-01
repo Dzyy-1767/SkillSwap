@@ -11,7 +11,7 @@ type Props = {
   notifications: Notification[];
   unreadCount: number;
   onClose: () => void;
-  onMarkRead: (id: number) => void;
+  onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
 };
 

@@ -6,6 +6,7 @@ import type { Student, SwapRequest, UserProfile } from '@/constants/types';
 import { useProfile } from '@/hooks/useProfile';
 import { authService, type AuthUser } from '@/services/authService';
 import { discoveryService } from '@/services/discoveryService';
+import { ratingService, type PublicRatingSummary } from '@/services/ratingService';
 import { observeAuthAppState } from '@/services/supabase';
 import { swapService } from '@/services/swapService';
 
@@ -16,6 +17,9 @@ type AppContextValue = {
   swapPartners: Record<string, Student>;
   students: Student[];
   profile: UserProfile;
+  profileRating: PublicRatingSummary | null;
+  profileRatingLoading: boolean;
+  profileRatingError: string | null;
   selected: Student | null;
   setSelected: (student: Student | null) => void;
   toast: string;
@@ -24,7 +28,7 @@ type AppContextValue = {
   respondToRequest: (
     id: string,
     status: 'accepted' | 'declined',
-    meeting?: { mode: MeetingMode; detail: string }
+    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
   ) => Promise<boolean>;
   cancelRequest: (id: string) => Promise<boolean>;
   completeSwap: (
@@ -43,6 +47,7 @@ type AppContextValue = {
   reloadProfile: () => Promise<void>;
   reloadDiscover: () => Promise<boolean>;
   reloadSwaps: () => Promise<boolean>;
+  refreshProfileRating: () => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
   authUser: AuthUser | null;
@@ -71,6 +76,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [requests, setRequests] = useState<SwapRequest[]>([]);
   const [swapPartners, setSwapPartners] = useState<Record<string, Student>>({});
   const [students, setStudents] = useState<Student[]>([]);
+  const [profileRating, setProfileRating] = useState<PublicRatingSummary | null>(null);
+  const [profileRatingLoading, setProfileRatingLoading] = useState(false);
+  const [profileRatingError, setProfileRatingError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Student | null>(null);
   const [toast, setToast] = useState('');
   const [discoverLoading, setDiscoverLoading] = useState(false);
@@ -100,6 +108,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSwapsError(null);
       setDiscoverLoading(Boolean(nextId));
       setSwapsLoading(Boolean(nextId));
+      setProfileRating(null);
+      setProfileRatingLoading(Boolean(nextId));
+      setProfileRatingError(null);
     }
     setAuthUser(user);
   }, []);
@@ -128,6 +139,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!userId) return [];
     return discoveryService.listDiscoverableStudents(userId, profile);
   }, [profile, userId]);
+
+  const fetchProfileRating = useCallback(async () => {
+    if (!userId) return null;
+    return ratingService.getPublicSummary(userId);
+  }, [userId]);
+
+  const refreshProfileRating = useCallback(async () => {
+    if (!userId) return;
+    setProfileRatingLoading(true);
+    setProfileRatingError(null);
+    try {
+      setProfileRating(await fetchProfileRating());
+    } catch {
+      setProfileRatingError('Ringkasan rating belum dapat dimuat.');
+    } finally {
+      setProfileRatingLoading(false);
+    }
+  }, [fetchProfileRating, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void fetchProfileRating()
+      .then((summary) => {
+        if (active) {
+          setProfileRating(summary);
+          setProfileRatingError(null);
+        }
+      })
+      .catch(() => {
+        if (active) setProfileRatingError('Ringkasan rating belum dapat dimuat.');
+      })
+      .finally(() => {
+        if (active) setProfileRatingLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchProfileRating, userId]);
 
   const reloadDiscover = useCallback(async (): Promise<boolean> => {
     if (!userId) return false;
@@ -264,7 +314,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const respondToRequest = useCallback(async (
     id: string,
     status: 'accepted' | 'declined',
-    meeting?: { mode: MeetingMode; detail: string }
+    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
   ): Promise<boolean> => {
     try {
       await swapService.respondToRequest(id, status, meeting);
@@ -309,6 +359,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (rating !== undefined) {
       try {
         await swapService.saveRating(id, rating, review ?? '', feedbackTags ?? []);
+        await refreshProfileRating();
       } catch {
         await reloadSwaps();
         showToast('Swap selesai, tetapi rating belum tersimpan. Buka kembali swap untuk mencoba lagi.');
@@ -323,7 +374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : `Swap selesai dan rating ${rating}/5 tersimpan.`)
       : 'Swap selesai, tetapi daftar belum berhasil dimuat ulang.');
     return true;
-  }, [reloadSwaps, showToast]);
+  }, [refreshProfileRating, reloadSwaps, showToast]);
 
   const rateSwap = useCallback(async (
     id: string,
@@ -333,6 +384,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   ): Promise<boolean> => {
     try {
       await swapService.saveRating(id, rating, review ?? '', feedbackTags ?? []);
+      await refreshProfileRating();
       const refreshed = await reloadSwaps();
       showToast(refreshed
         ? 'Rating tersimpan di Supabase.'
@@ -342,7 +394,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast('Rating tidak dapat disimpan. Pastikan swap sudah selesai.');
       return false;
     }
-  }, [reloadSwaps, showToast]);
+  }, [refreshProfileRating, reloadSwaps, showToast]);
 
   const logout = useCallback(async () => {
     await authService.logout();
@@ -357,6 +409,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         swapPartners,
         students,
         profile,
+        profileRating,
+        profileRatingLoading,
+        profileRatingError,
         selected,
         setSelected,
         toast,
@@ -370,6 +425,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reloadProfile,
         reloadDiscover,
         reloadSwaps,
+        refreshProfileRating,
         isAuthenticated,
         isLoading,
         authUser,

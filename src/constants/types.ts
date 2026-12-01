@@ -11,6 +11,7 @@ export type Student = {
   learns: string[];
   match: number;
   rating?: string;
+  ratingCount?: number;
   sessions?: number;
   bio: string;
   availability: string;
@@ -27,6 +28,7 @@ export type SwapRequest = {
   date: string;
   meetingMode?: 'Offline' | 'Online';
   meetingDetail?: string;
+  scheduledAt?: string;
   rating?: number;
   review?: string;
   feedbackTags?: string[];

@@ -26,6 +26,9 @@ type EditSection = 'identity' | 'bio' | 'teaches' | 'learns' | 'availability' | 
 export default function ProfileScreen() {
   const {
     profile,
+    profileRating,
+    profileRatingLoading,
+    profileRatingError,
     profileLoading,
     profileError,
     reloadProfile,
@@ -223,8 +226,16 @@ export default function ProfileScreen() {
 
             <View style={styles.statsRow}>
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>—</Text>
-                <Text style={styles.statLabel}>Rating</Text>
+                <Text style={styles.statValue}>
+                  {profileRatingLoading
+                    ? '…'
+                    : profileRating?.average === null || profileRating?.average === undefined
+                      ? '—'
+                      : profileRating.average.toFixed(1)}
+                </Text>
+                <Text style={styles.statLabel}>
+                  {profileRating?.count ? `Rating · ${profileRating.count}` : 'Rating'}
+                </Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
@@ -237,6 +248,9 @@ export default function ProfileScreen() {
                 <Text style={styles.statLabel}>Skills</Text>
               </View>
             </View>
+            {profileRatingError && (
+              <Text style={styles.profileNotice}>{profileRatingError}</Text>
+            )}
           </View>
         </View>
 

@@ -53,7 +53,7 @@ Pengguna terautentikasi dapat menemukan profil yang boleh dilihat dan menyelesai
 - Uji rating hanya untuk swap yang sudah selesai dan sesuai kebijakan RLS; query dan UI sudah terhubung, tetapi alur live belum diverifikasi.
 - Periksa state loading/error, aksesibilitas kontrol, dan konsistensi tampilan Android/iOS.
 
-**Batas sprint:** chat real-time, push notification, kalender, penghapusan akun, dan tampilan rating publik tidak termasuk; rencanakan untuk sprint berikutnya.
+**Batas Sprint 2:** chat real-time, notifikasi, kalender, penghapusan akun, dan tampilan rating publik belum termasuk dalam sprint ini. Implementasi chat, notifikasi in-app, kalender, dan ringkasan rating tersedia pada [panduan Sprint 3](./sprint-03-chat-calendar-notifications-ratings.md); penerapan backend dan pengujian live tetap diperlukan.
 
 ## Kriteria penerimaan Sprint
 

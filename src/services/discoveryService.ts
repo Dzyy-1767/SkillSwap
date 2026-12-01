@@ -1,4 +1,5 @@
 import type { Student, UserProfile } from '@/constants/types';
+import { ratingService } from '@/services/ratingService';
 import { getSupabaseClient } from '@/services/supabase';
 
 type ProfileRow = {
@@ -64,6 +65,9 @@ export const discoveryService = {
       .select('user_id,skill_type,skill_name')
       .in('user_id', profiles.map((profile) => profile.id));
     if (skillError) throw skillError;
+    const ratingSummaries = await ratingService.getPublicSummaries(
+      profiles.map((profile) => profile.id)
+    );
 
     const skillsByUser = new Map<string, SkillRow[]>();
     for (const skill of (skillData ?? []) as SkillRow[]) {
@@ -80,6 +84,7 @@ export const discoveryService = {
       const learns = skills
         .filter((skill) => skill.skill_type === 'learns')
         .map((skill) => skill.skill_name);
+      const rating = ratingSummaries[profile.id];
       return {
         id: profile.id,
         name: profile.full_name || 'SkillSwap member',
@@ -89,6 +94,10 @@ export const discoveryService = {
         teaches,
         learns,
         match: getMatchScore(ownProfile, teaches, learns),
+        rating: rating?.average === null || rating?.average === undefined
+          ? undefined
+          : rating.average.toFixed(1),
+        ratingCount: rating?.count || undefined,
         bio: profile.bio || '',
         availability: profile.availability || '',
         color: getProfileColor(profile.id),

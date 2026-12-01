@@ -44,11 +44,15 @@ export function StudentCard({ student, onView, featured = false }: StudentCardPr
           <Text style={styles.meta} numberOfLines={2}>
             {student.major} · {student.year}
           </Text>
-          {(student.rating || student.sessions !== undefined) && (
+          {(student.rating || student.ratingCount !== undefined || student.sessions !== undefined) && (
             <View style={styles.ratingRow}>
               {student.rating && <Icon name="star" size={13} color="#f0b64d" />}
               {student.rating && <Text style={styles.ratingText}>{student.rating}</Text>}
-              {student.sessions !== undefined && (
+              {student.ratingCount !== undefined ? (
+                <Text style={styles.sessionsText}>
+                  {student.rating ? '· ' : ''}{student.ratingCount} ratings
+                </Text>
+              ) : student.sessions !== undefined && (
                 <Text style={styles.sessionsText}>
                   {student.rating ? '· ' : ''}{student.sessions} swaps
                 </Text>

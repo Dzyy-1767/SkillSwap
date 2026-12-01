@@ -13,6 +13,7 @@ type SwapRow = {
   status: SwapStatus;
   meeting_mode: MeetingMode | null;
   meeting_detail: string | null;
+  scheduled_at: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -41,7 +42,7 @@ export type SwapListResult = {
 };
 
 const SWAP_COLUMNS =
-  'id,requester_id,recipient_id,skill_offered,skill_requested,status,meeting_mode,meeting_detail,created_at,updated_at,completed_at';
+  'id,requester_id,recipient_id,skill_offered,skill_requested,status,meeting_mode,meeting_detail,scheduled_at,created_at,updated_at,completed_at';
 
 async function getSignedInUser() {
   const { data, error } = await getSupabaseClient().auth.getUser();
@@ -160,6 +161,7 @@ export const swapService = {
         date: formatDate(row.created_at),
         meetingMode: row.meeting_mode ?? undefined,
         meetingDetail: row.meeting_detail ?? undefined,
+        scheduledAt: row.scheduled_at ?? undefined,
         rating: rating?.stars,
         review: rating?.review || undefined,
         feedbackTags: rating?.feedback_tags ?? undefined,
@@ -213,7 +215,7 @@ export const swapService = {
   async respondToRequest(
     id: string,
     status: 'accepted' | 'declined',
-    meeting?: { mode: MeetingMode; detail: string }
+    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
   ): Promise<void> {
     const client = getSupabaseClient();
     await getSignedInUser();
@@ -221,20 +223,26 @@ export const swapService = {
       status: 'accepted' | 'declined';
       meeting_mode?: MeetingMode;
       meeting_detail?: string;
+      scheduled_at?: string;
     };
     if (status === 'accepted') {
       const detail = meeting?.detail.trim() ?? '';
       if (!meeting || !detail || detail.length > 1000) {
         throw new Error('A valid meeting mode and detail are required');
       }
+      const scheduledAt = new Date(meeting.scheduledAt);
+      if (Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
+        throw new Error('The swap schedule must be a valid future date and time');
+      }
       if (meeting.mode === 'Online' && !/^https?:\/\/.+/i.test(detail)) {
         throw new Error('Online meeting details must be a complete URL');
       }
       update = {
-          status,
-          meeting_mode: meeting.mode,
-          meeting_detail: detail,
-        };
+        status,
+        meeting_mode: meeting.mode,
+        meeting_detail: detail,
+        scheduled_at: scheduledAt.toISOString(),
+      };
     } else {
       update = { status };
     }

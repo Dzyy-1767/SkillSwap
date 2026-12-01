@@ -15,61 +15,36 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Shadow, Typography } from '@/constants/theme';
 import { useAppContext } from '@/context/AppContext';
+import { useNotifications } from '@/hooks/useNotifications';
 import { Icon } from '@/components/Icon';
 import { StudentCard } from '@/components/StudentCard';
 import { ProfileSheet } from '@/components/ProfileSheet';
 import { Toast } from '@/components/Toast';
 
-type Notification = {
-  id: number;
-  title: string;
-  detail: string;
-  time: string;
-  read: boolean;
-  icon: 'swap' | 'check' | 'calendar';
-};
-
-const initialNotifications: Notification[] = [
-  {
-    id: 1,
-    title: 'New swap request',
-    detail: 'Jordan wants to exchange photography for guitar basics.',
-    time: '5 min ago',
-    read: false,
-    icon: 'swap',
-  },
-  {
-    id: 2,
-    title: 'Swap accepted',
-    detail: 'Sofia accepted your Spanish skill swap.',
-    time: '1 hour ago',
-    read: false,
-    icon: 'check',
-  },
-  {
-    id: 3,
-    title: 'Session reminder',
-    detail: 'Your Python session with Maya starts tomorrow at 3 PM.',
-    time: 'Yesterday',
-    read: true,
-    icon: 'calendar',
-  },
-];
-
 export default function HomeScreen() {
   const {
     students,
     profile,
+    authUser,
     discoverLoading,
     discoverError,
     reloadDiscover,
     selected,
     setSelected,
     toast,
+    showToast,
     submitRequest,
   } = useAppContext();
+  const {
+    notifications,
+    unreadCount,
+    isLoading: notificationsLoading,
+    error: notificationsError,
+    refresh: refreshNotifications,
+    markRead,
+    markAllRead,
+  } = useNotifications(authUser?.id);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState<Notification[]>(initialNotifications);
   const now = new Date();
   const firstName = profile.name.trim().split(/\s+/)[0] || 'there';
   const greeting = now.getHours() < 12
@@ -77,16 +52,6 @@ export default function HomeScreen() {
     : now.getHours() < 18
       ? 'Good afternoon'
       : 'Good evening';
-
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
-  const markRead = (id: number) =>
-    setNotifications((items) =>
-      items.map((item) => (item.id === id ? { ...item, read: true } : item))
-    );
-
-  const markAllRead = () =>
-    setNotifications((items) => items.map((item) => ({ ...item, read: true })));
 
   return (
     <View style={styles.root}>
@@ -211,7 +176,11 @@ export default function HomeScreen() {
               </View>
               {unreadCount > 0 && (
                 <TouchableOpacity
-                  onPress={markAllRead}
+                  onPress={() => {
+                    void markAllRead().then((success) => {
+                      if (!success) showToast('Notifikasi belum dapat diperbarui.');
+                    });
+                  }}
                   style={styles.markAllButton}
                   accessibilityRole="button"
                 >
@@ -220,23 +189,47 @@ export default function HomeScreen() {
               )}
             </View>
             <View style={styles.notifList}>
+              {notificationsLoading && (
+                <Text style={styles.notifEmpty}>Memuat notifikasi...</Text>
+              )}
+              {notificationsError && (
+                <TouchableOpacity
+                  onPress={() => { void refreshNotifications(); }}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.notifError}>
+                    {notificationsError} Ketuk untuk mencoba lagi.
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {!notificationsLoading && !notificationsError && notifications.length === 0 && (
+                <Text style={styles.notifEmpty}>Belum ada notifikasi.</Text>
+              )}
               {notifications.map((n) => (
                 <TouchableOpacity
                   key={n.id}
                   style={[styles.notifItem, n.read && styles.notifItemRead]}
-                  onPress={() => markRead(n.id)}
+                  onPress={() => {
+                    void markRead(n.id).then((success) => {
+                      if (!success) showToast('Notifikasi belum ditandai dibaca.');
+                    });
+                    setNotifOpen(false);
+                    if (n.relatedSwapId) router.push('/(tabs)/swaps');
+                  }}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${n.title}. ${n.detail}. ${n.time}${n.read ? '' : '. Belum dibaca'}`}
                 >
                   <View
                     style={[
                       styles.notifItemIcon,
-                      n.id === 3 ? styles.notifItemIconBlue : styles.notifItemIconLavender,
+                      n.icon === 'calendar' ? styles.notifItemIconBlue : styles.notifItemIconLavender,
                     ]}
                   >
                     <Icon
                       name={n.icon}
                       size={16}
-                      color={n.id === 3 ? Colors.blueDark : Colors.lavenderDark}
+                      color={n.icon === 'calendar' ? Colors.blueDark : Colors.lavenderDark}
                     />
                   </View>
                   <View style={styles.notifCopy}>
@@ -525,6 +518,20 @@ const styles = StyleSheet.create({
   },
   notifList: {
     backgroundColor: Colors.white,
+  },
+  notifEmpty: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    color: Colors.muted,
+    padding: 18,
+    textAlign: 'center',
+  },
+  notifError: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 13,
+    color: Colors.danger,
+    padding: 16,
+    lineHeight: 19,
   },
   notifItem: {
     flexDirection: 'row',

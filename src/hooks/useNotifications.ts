@@ -1,29 +1,136 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  notificationService,
+  type NotificationItem,
+} from '@/services/notificationService';
 
-export type Notification = {
-  id: number;
-  title: string;
-  detail: string;
-  time: string;
-  read: boolean;
-  icon: 'swap' | 'check' | 'calendar';
+export type Notification = NotificationItem;
+
+type NotificationState = {
+  userId: string | null;
+  notifications: Notification[];
+  isLoading: boolean;
+  error: string | null;
 };
 
-const INITIAL_NOTIFICATIONS: Notification[] = [
-  { id: 1, title: 'New swap request', detail: 'Jordan wants to exchange photography for guitar basics.', time: '5 min ago', read: false, icon: 'swap' },
-  { id: 2, title: 'Swap accepted', detail: 'Sofia accepted your Spanish skill swap.', time: '1 hour ago', read: false, icon: 'check' },
-  { id: 3, title: 'Session reminder', detail: 'Your Python session with Maya starts tomorrow at 3 PM.', time: 'Yesterday', read: true, icon: 'calendar' },
-];
+export function useNotifications(userId?: string | null) {
+  const [state, setState] = useState<NotificationState>({
+    userId: null,
+    notifications: [],
+    isLoading: true,
+    error: null,
+  });
+  const currentUserId = userId ?? null;
+  const hasCurrentState = currentUserId !== null && state.userId === currentUserId;
+  const notifications = hasCurrentState ? state.notifications : [];
+  const isLoading = currentUserId !== null && (!hasCurrentState || state.isLoading);
+  const error = hasCurrentState ? state.error : null;
 
-export function useNotifications() {
-  const [notifications, setNotifications] = useState<Notification[]>(INITIAL_NOTIFICATIONS);
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const refresh = useCallback(async (): Promise<boolean> => {
+    if (!currentUserId) return false;
+    try {
+      const results = await notificationService.listMine(currentUserId);
+      setState({
+        userId: currentUserId,
+        notifications: results,
+        isLoading: false,
+        error: null,
+      });
+      return true;
+    } catch {
+      setState((previous) => ({
+        userId: currentUserId,
+        notifications: previous.userId === currentUserId ? previous.notifications : [],
+        isLoading: false,
+        error: 'Notifikasi tidak dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.',
+      }));
+      return false;
+    }
+  }, [currentUserId]);
 
-  const markRead = (id: number) =>
-    setNotifications((items) => items.map((item) => (item.id === id ? { ...item, read: true } : item)));
+  useEffect(() => {
+    if (!currentUserId) return;
+    let active = true;
+    const load = () => {
+      void notificationService.listMine(currentUserId)
+        .then((results) => {
+          if (active) {
+            setState({
+              userId: currentUserId,
+              notifications: results,
+              isLoading: false,
+              error: null,
+            });
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setState((previous) => ({
+              userId: currentUserId,
+              notifications: previous.userId === currentUserId ? previous.notifications : [],
+              isLoading: false,
+              error: 'Notifikasi tidak dapat dimuat. Periksa setup Sprint 3 lalu coba lagi.',
+            }));
+          }
+        });
+    };
+    const unsubscribe = notificationService.subscribe(currentUserId, load, () => {
+      if (active) {
+        setState((previous) => ({
+          ...previous,
+          userId: currentUserId,
+          error: 'Koneksi notifikasi real-time terputus. Muat ulang untuk menyambungkan kembali.',
+        }));
+      }
+    });
+    load();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [currentUserId]);
 
-  const markAllRead = () =>
-    setNotifications((items) => items.map((item) => ({ ...item, read: true })));
+  const markRead = useCallback(async (notificationId: string): Promise<boolean> => {
+    if (!currentUserId) return false;
+    try {
+      await notificationService.markRead(currentUserId, notificationId);
+      setState((previous) => previous.userId === currentUserId
+        ? {
+            ...previous,
+            notifications: previous.notifications.map((item) =>
+              item.id === notificationId ? { ...item, read: true } : item
+            ),
+            error: null,
+          }
+        : previous);
+      return true;
+    } catch {
+      setState((previous) => previous.userId === currentUserId
+        ? { ...previous, error: 'Notifikasi belum ditandai dibaca. Coba lagi.' }
+        : previous);
+      return false;
+    }
+  }, [currentUserId]);
 
-  return { notifications, unreadCount, markRead, markAllRead };
+  const markAllRead = useCallback(async (): Promise<boolean> => {
+    if (!currentUserId) return false;
+    try {
+      await notificationService.markAllRead(currentUserId);
+      setState((previous) => previous.userId === currentUserId
+        ? {
+            ...previous,
+            notifications: previous.notifications.map((item) => ({ ...item, read: true })),
+            error: null,
+          }
+        : previous);
+      return true;
+    } catch {
+      setState((previous) => previous.userId === currentUserId
+        ? { ...previous, error: 'Notifikasi belum dapat diperbarui. Coba lagi.' }
+        : previous);
+      return false;
+    }
+  }, [currentUserId]);
+
+  return { notifications, unreadCount: notifications.filter((item) => !item.read).length, isLoading, error, refresh, markRead, markAllRead };
 }

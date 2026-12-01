@@ -160,18 +160,22 @@ export function ProfileSheet({ student, onClose, onRequest }: ProfileSheetProps)
               </Text>
 
               {/* Stats row: rating & completed swaps */}
-              {(student.rating || student.sessions !== undefined) && (
+              {(student.rating || student.ratingCount !== undefined || student.sessions !== undefined) && (
                 <View style={styles.statsRow}>
                   {student.rating && (
                     <View style={styles.ratingBadge}>
                       <Icon name="star" size={14} color="#f0b64d" />
-                      <Text style={styles.ratingText}>{student.rating} rating</Text>
+                      <Text style={styles.ratingText}>{student.rating}</Text>
                     </View>
                   )}
-                  {student.rating && student.sessions !== undefined && (
+                  {student.rating && (student.ratingCount !== undefined || student.sessions !== undefined) && (
                     <Text style={styles.statDot}>·</Text>
                   )}
-                  {student.sessions !== undefined && (
+                  {student.ratingCount !== undefined ? (
+                    <Text style={styles.sessionsText}>
+                      {student.ratingCount} ratings
+                    </Text>
+                  ) : student.sessions !== undefined && (
                     <Text style={styles.sessionsText}>
                       {student.sessions} completed swaps
                     </Text>

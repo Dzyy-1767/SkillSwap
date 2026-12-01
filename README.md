@@ -164,3 +164,7 @@ git push -u origin waode-sinta-nur-dzakiyyah
 ## Rencana Sprint 2
 
 Sprint 2 berfokus pada menghubungkan Discover dan siklus pertukaran skill ke Supabase, termasuk pengujian RLS lintas pengguna. Lihat [rencana Sprint 2](./docs/sprint-02-supabase-auth.md) untuk backlog, kriteria penerimaan, risiko, dan checklist pengujian.
+
+## Implementasi Sprint 3
+
+Sprint 3 mencakup chat real-time, notifikasi in-app, ringkasan rating publik, dan jadwal swap yang dapat ditambahkan ke kalender perangkat. Lihat [panduan Sprint 3](./docs/sprint-03-chat-calendar-notifications-ratings.md) untuk urutan migrasi Supabase, batasan development build, dan langkah pengujian.
