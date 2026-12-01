@@ -14,6 +14,7 @@ import {
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProvider, useAppContext } from '@/context/AppContext';
+import { NetworkStatusBanner } from '@/components/NetworkStatusBanner';
 import { Colors, Shadow, Typography } from '@/constants/theme';
 import { Icon } from '@/components/Icon';
 import '../global.css';
@@ -36,9 +37,10 @@ export default function RootLayout() {
 }
 
 function AppRoutes({ isDesktop }: { isDesktop: boolean }) {
-  const { isAuthenticated, isLoading } = useAppContext();
+  const { isAuthenticated, isLoading, isOffline } = useAppContext();
   return (
       <View style={[styles.stage, isDesktop && styles.desktopStage]}>
+        <NetworkStatusBanner isOffline={isOffline} />
         {isDesktop && (
           <View style={styles.desktopBrand}>
             <View style={styles.desktopBrandIcon}>

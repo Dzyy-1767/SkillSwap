@@ -1,4 +1,5 @@
 import type { Student, SwapRequest } from '@/constants/types';
+import { throwApiErrorIfPresent } from '@/services/apiError';
 import { getSupabaseClient } from '@/services/supabase';
 
 type SwapStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'completed';
@@ -106,8 +107,8 @@ export const swapService = {
         .order('created_at', { ascending: false }),
     ]);
 
-    if (outgoingResult.error) throw outgoingResult.error;
-    if (incomingResult.error) throw incomingResult.error;
+    throwApiErrorIfPresent(outgoingResult);
+    throwApiErrorIfPresent(incomingResult);
 
     const rows: SwapRow[] = [
       ...(outgoingResult.data ?? []),
@@ -121,11 +122,12 @@ export const swapService = {
         row.requester_id === user.id ? row.recipient_id : row.requester_id
       )
     )];
-    const { data: profileData, error: profileError } = await client
+    const profileResult = await client
       .from('profiles')
       .select('id,full_name,major,academic_year,avatar_url,bio,availability')
       .in('id', partnerIds);
-    if (profileError) throw profileError;
+    throwApiErrorIfPresent(profileResult);
+    const profileData = profileResult.data;
 
     const partnersById: Record<string, Student> = {};
     for (const profile of (profileData ?? []) as ProfileRow[]) {
@@ -137,12 +139,13 @@ export const swapService = {
       .map((row) => row.id);
     const ratingsBySwapId = new Map<string, RatingRow>();
     if (completedIds.length) {
-      const { data: ratingData, error: ratingError } = await client
+      const ratingResult = await client
         .from('ratings')
         .select('swap_id,stars,review,feedback_tags')
         .eq('reviewer_id', user.id)
         .in('swap_id', completedIds);
-      if (ratingError) throw ratingError;
+      throwApiErrorIfPresent(ratingResult);
+      const ratingData = ratingResult.data;
       for (const rating of (ratingData ?? []) as RatingRow[]) {
         ratingsBySwapId.set(rating.swap_id, rating);
       }
@@ -193,23 +196,24 @@ export const swapService = {
       throw new Error('Swap skills must be between 1 and 80 characters');
     }
 
-    const { data: existing, error: existingError } = await client
+    const existingResult = await client
       .from('swaps')
       .select('id')
       .eq('requester_id', user.id)
       .eq('recipient_id', recipientId)
       .eq('status', 'pending')
       .maybeSingle();
-    if (existingError) throw existingError;
+    throwApiErrorIfPresent(existingResult);
+    const existing = existingResult.data;
     if (existing) throw new Error('A pending request already exists for this student');
 
-    const { error } = await client.from('swaps').insert({
+    const result = await client.from('swaps').insert({
       requester_id: user.id,
       recipient_id: recipientId,
       skill_offered: offered,
       skill_requested: requested,
     });
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
   },
 
   async respondToRequest(
@@ -246,21 +250,22 @@ export const swapService = {
     } else {
       update = { status };
     }
-    const { data, error } = await client
+    const result = await client
       .from('swaps')
       .update(update)
       .eq('id', id)
       .eq('status', 'pending')
       .select('id')
       .maybeSingle();
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
+    const { data } = result;
     if (!data) throw new Error('This pending swap request is no longer available');
   },
 
   async cancelRequest(id: string): Promise<void> {
     const client = getSupabaseClient();
     const user = await getSignedInUser();
-    const { data, error } = await client
+    const result = await client
       .from('swaps')
       .update({ status: 'cancelled' })
       .eq('id', id)
@@ -268,21 +273,23 @@ export const swapService = {
       .eq('status', 'pending')
       .select('id')
       .maybeSingle();
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
+    const { data } = result;
     if (!data) throw new Error('This pending swap request can no longer be cancelled');
   },
 
   async completeRequest(id: string): Promise<void> {
     const client = getSupabaseClient();
     await getSignedInUser();
-    const { data, error } = await client
+    const result = await client
       .from('swaps')
       .update({ status: 'completed' })
       .eq('id', id)
       .eq('status', 'accepted')
       .select('id')
       .maybeSingle();
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
+    const { data } = result;
     if (!data) throw new Error('Only an accepted swap can be completed');
   },
 
@@ -298,27 +305,30 @@ export const swapService = {
       throw new Error('Rating must be between one and five stars');
     }
     if (review.length > 2000) throw new Error('Review is too long');
-    const { data: swap, error: swapError } = await client
+    const swapResult = await client
       .from('swaps')
       .select('requester_id,recipient_id,status')
       .eq('id', id)
       .single();
-    if (swapError) throw swapError;
+    throwApiErrorIfPresent(swapResult);
+    const swap = swapResult.data;
+    if (!swap) throw new Error('Swap request was not found');
     if (swap.status !== 'completed') throw new Error('Ratings require a completed swap');
 
     const revieweeId = swap.requester_id === user.id
       ? swap.recipient_id
       : swap.requester_id;
-    const { data: existingRating, error: existingError } = await client
+    const existingRatingResult = await client
       .from('ratings')
       .select('id')
       .eq('swap_id', id)
       .eq('reviewer_id', user.id)
       .maybeSingle();
-    if (existingError) throw existingError;
+    throwApiErrorIfPresent(existingRatingResult);
+    const existingRating = existingRatingResult.data;
 
     if (existingRating) {
-      const { data, error } = await client
+      const result = await client
         .from('ratings')
         .update({
           stars,
@@ -329,12 +339,13 @@ export const swapService = {
         .eq('reviewer_id', user.id)
         .select('id')
         .maybeSingle();
-      if (error) throw error;
+      throwApiErrorIfPresent(result);
+      const { data } = result;
       if (!data) throw new Error('The existing rating could not be updated');
       return;
     }
 
-    const { error } = await client.from('ratings').insert({
+    const result = await client.from('ratings').insert({
       swap_id: id,
       reviewer_id: user.id,
       reviewee_id: revieweeId,
@@ -342,6 +353,6 @@ export const swapService = {
       review: review.trim(),
       feedback_tags: feedbackTags,
     });
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
   },
 };

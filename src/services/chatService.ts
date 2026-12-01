@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/services/supabase';
+import { throwApiErrorIfPresent } from '@/services/apiError';
 
 export type SwapMessage = {
   id: string;
@@ -14,12 +15,13 @@ function sortMessages(messages: SwapMessage[]): SwapMessage[] {
 
 export const chatService = {
   async listMessages(swapId: string): Promise<SwapMessage[]> {
-    const { data, error } = await getSupabaseClient()
+    const result = await getSupabaseClient()
       .from('swap_messages')
       .select('id,swap_id,sender_id,body,created_at')
       .eq('swap_id', swapId)
       .order('created_at', { ascending: true });
-    if (error) throw error;
+    throwApiErrorIfPresent(result);
+    const { data } = result;
     return sortMessages((data ?? []) as SwapMessage[]);
   },
 
@@ -29,13 +31,13 @@ export const chatService = {
       throw new Error('Pesan harus berisi 1 sampai 4000 karakter.');
     }
 
-    const { data, error } = await getSupabaseClient()
+    const result = await getSupabaseClient()
       .from('swap_messages')
       .insert({ swap_id: swapId, sender_id: senderId, body: message })
       .select('id,swap_id,sender_id,body,created_at')
       .single();
-    if (error) throw error;
-    return data as SwapMessage;
+    throwApiErrorIfPresent(result);
+    return result.data as SwapMessage;
   },
 
   subscribe(

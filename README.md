@@ -176,3 +176,7 @@ Integrasi API memakai REST API Supabase melalui `@supabase/supabase-js`, dengan 
 ## Week 5 — Token authentication
 
 Login, JWT/access token, session storage terenkripsi, protected route, RLS, dan logout menggunakan Supabase Auth. Lihat [panduan Week 5](./docs/week-05-token-authentication.md) untuk alur token dan checklist uji request terautentikasi/tanpa autentikasi di Expo Go.
+
+## Week 6 — HTTP dan network resilience
+
+Request Supabase memiliki timeout, error HTTP/jaringan yang dibedakan, banner offline, retry manual, dan refresh otomatis untuk request baca setelah koneksi pulih. Lihat [panduan Week 6](./docs/week-06-http-network-resilience.md) untuk perilaku dan checklist pengujian Expo Go.
