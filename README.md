@@ -145,3 +145,7 @@ Request Supabase memiliki timeout, error HTTP/jaringan yang dibedakan, banner of
 ## Week 7 — Foto profil dari kamera
 
 Foto profil dapat diambil dari kamera, dipratinjau, lalu diunggah ke bucket privat Supabase Storage dan ditampilkan pada Profile/Discover. Lihat [panduan Week 7](./docs/week-07-profile-camera.md) untuk migrasi bucket dan checklist pengujian.
+
+## Week 8 — Titik temu swap offline
+
+Peserta dapat memilih pin peta untuk titik temu swap offline di Android/iOS; izin lokasi hanya diminta setelah tombol **Gunakan lokasi saya** ditekan. Web tetap mendukung input lokasi manual. Lihat [panduan titik temu](./docs/week-08-offline-meeting-location.md) untuk setup migrasi Supabase dan checklist pengujian.

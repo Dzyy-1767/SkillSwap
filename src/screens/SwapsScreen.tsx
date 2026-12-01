@@ -5,7 +5,9 @@
 import { useState } from 'react';
 import {
   Image,
+  Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -19,13 +21,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
 import { useAppContext } from '@/context/AppContext';
-import type { Student, SwapRequest } from '@/constants/types';
+import type { MeetingCoordinate, Student, SwapRequest } from '@/constants/types';
 import { addSwapToDeviceCalendar } from '@/services/calendarService';
 import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/Tag';
 import { Toast } from '@/components/Toast';
 import { RatingModal } from '@/components/RatingModal';
 import { ChatModal } from '@/components/swap/ChatModal';
+import { MeetingLocationPicker } from '@/components/swap/MeetingLocationPicker';
 import { SwapDateTimePicker, type SwapDateTimePickerMode } from '@/components/ui/SwapDateTimePicker';
 
 type Tab = 'Active' | 'Completed' | 'Requests';
@@ -116,6 +119,8 @@ export default function SwapsScreen() {
   const [accepting, setAccepting] = useState<SwapRequest | null>(null);
   const [meetingMode, setMeetingMode] = useState<MeetingMode | null>(null);
   const [meetingDetail, setMeetingDetail] = useState('');
+  const [meetingCoordinates, setMeetingCoordinates] = useState<MeetingCoordinate | null>(null);
+  const [isMapPickerVisible, setIsMapPickerVisible] = useState(false);
   const [meetingError, setMeetingError] = useState('');
   const [scheduledAt, setScheduledAt] = useState(getDefaultScheduleDate);
   const [scheduleDateInput, setScheduleDateInput] = useState(() => formatLocalDate(getDefaultScheduleDate()));
@@ -156,6 +161,8 @@ export default function SwapsScreen() {
     setAccepting(null);
     setMeetingMode(null);
     setMeetingDetail('');
+    setMeetingCoordinates(null);
+    setIsMapPickerVisible(false);
     setMeetingError('');
     setSchedulePicker(null);
   };
@@ -164,6 +171,8 @@ export default function SwapsScreen() {
     setAccepting(request);
     setMeetingMode(null);
     setMeetingDetail('');
+    setMeetingCoordinates(null);
+    setIsMapPickerVisible(false);
     setMeetingError('');
     updateScheduledAt(getDefaultScheduleDate());
     setSchedulePicker(null);
@@ -205,6 +214,7 @@ export default function SwapsScreen() {
       mode: meetingMode,
       detail: meetingDetail.trim(),
       scheduledAt: scheduledAt.toISOString(),
+      coordinates: meetingMode === 'Offline' ? meetingCoordinates ?? undefined : undefined,
     });
     if (!accepted) {
       setMeetingError('Permintaan belum tersimpan. Periksa koneksi dan coba lagi.');
@@ -212,6 +222,15 @@ export default function SwapsScreen() {
     }
     closeMeeting();
     setTab('Active');
+  };
+
+  const openMeetingMap = async (coordinate: MeetingCoordinate) => {
+    const query = encodeURIComponent(`${coordinate.latitude},${coordinate.longitude}`);
+    try {
+      await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
+    } catch {
+      showToast('Peta tidak dapat dibuka pada perangkat ini.');
+    }
   };
 
   const addToCalendar = async (request: SwapRequest) => {
@@ -355,6 +374,11 @@ export default function SwapsScreen() {
                           {formatSchedule(request.scheduledAt)}
                         </Text>
                       )}
+                      {request.meetingCoordinates && (
+                        <Text style={styles.meetingDetail}>
+                          Pin titik temu dipilih
+                        </Text>
+                      )}
                     </View>
                   </View>
                 )}
@@ -382,6 +406,20 @@ export default function SwapsScreen() {
                           <Text style={styles.featureActionText}>Tambah kalender</Text>
                         </TouchableOpacity>
                       )}
+                    {request.meetingCoordinates && (
+                      <TouchableOpacity
+                        style={styles.featureAction}
+                        onPress={() => {
+                          if (request.meetingCoordinates) {
+                            void openMeetingMap(request.meetingCoordinates);
+                          }
+                        }}
+                        accessibilityRole="button"
+                      >
+                        <Icon name="mapPin" size={15} color={Colors.lavenderDark} />
+                        <Text style={styles.featureActionText}>Lihat titik temu</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 )}
 
@@ -588,7 +626,12 @@ export default function SwapsScreen() {
               <View style={styles.meetingOptions}>
                 <TouchableOpacity
                   style={[styles.meetingOption, meetingMode === 'Offline' && styles.meetingOptionActive]}
-                  onPress={() => { setMeetingMode('Offline'); setMeetingDetail(''); setMeetingError(''); }}
+                  onPress={() => {
+                    setMeetingMode('Offline');
+                    setMeetingDetail('');
+                    setMeetingCoordinates(null);
+                    setMeetingError('');
+                  }}
                   activeOpacity={0.8}
                 >
                   <View style={styles.meetingOptionIcon}>
@@ -605,7 +648,12 @@ export default function SwapsScreen() {
 
                 <TouchableOpacity
                   style={[styles.meetingOption, meetingMode === 'Online' && styles.meetingOptionActive]}
-                  onPress={() => { setMeetingMode('Online'); setMeetingDetail(''); setMeetingError(''); }}
+                  onPress={() => {
+                    setMeetingMode('Online');
+                    setMeetingDetail('');
+                    setMeetingCoordinates(null);
+                    setMeetingError('');
+                  }}
                   activeOpacity={0.8}
                 >
                   <View style={styles.meetingOptionIcon}>
@@ -753,6 +801,34 @@ export default function SwapsScreen() {
                       ? 'Use a safe, public campus location.'
                       : 'Add a Zoom or Google Meet invitation link.'}
                   </Text>
+                  {meetingMode === 'Offline' && Platform.OS !== 'web' && (
+                    <View style={styles.meetingLocationActions}>
+                      <TouchableOpacity
+                        style={styles.chooseLocationButton}
+                        onPress={() => {
+                          setMeetingError('');
+                          Keyboard.dismiss();
+                          setIsMapPickerVisible(true);
+                        }}
+                        accessibilityRole="button"
+                      >
+                        <Icon name="mapPin" size={16} color={Colors.lavenderDark} />
+                        <Text style={styles.chooseLocationText}>
+                          {meetingCoordinates ? 'Ubah titik di peta' : 'Pilih titik di peta'}
+                        </Text>
+                      </TouchableOpacity>
+                      {meetingCoordinates && (
+                        <Text style={styles.selectedCoordinate}>
+                          Pin dipilih: {meetingCoordinates.latitude.toFixed(5)}, {meetingCoordinates.longitude.toFixed(5)}
+                        </Text>
+                      )}
+                    </View>
+                  )}
+                  {meetingMode === 'Offline' && Platform.OS === 'web' && (
+                    <Text style={styles.fieldHint}>
+                      Pemilihan pin tersedia di aplikasi Android dan iOS.
+                    </Text>
+                  )}
                 </View>
               )}
 
@@ -773,6 +849,17 @@ export default function SwapsScreen() {
 
               <SafeAreaView edges={['bottom']} />
             </View>
+            {isMapPickerVisible && (
+              <MeetingLocationPicker
+                initialCoordinate={meetingCoordinates}
+                onCancel={() => setIsMapPickerVisible(false)}
+                onConfirm={(coordinate) => {
+                  setMeetingCoordinates(coordinate);
+                  setIsMapPickerVisible(false);
+                  setMeetingError('');
+                }}
+              />
+            )}
           </KeyboardAvoidingView>
         </Modal>
       )}
@@ -1120,6 +1207,27 @@ const styles = StyleSheet.create({
     fontFamily: Typography.fontFamily,
   },
   meetingField: { gap: 6 },
+  meetingLocationActions: { gap: 5, alignItems: 'flex-start' },
+  chooseLocationButton: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: Colors.lavenderLight,
+  },
+  chooseLocationText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.lavenderDark,
+  },
+  selectedCoordinate: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 11,
+    color: Colors.muted,
+  },
   fieldLabel: { fontSize: 12, fontWeight: '600', color: Colors.ink },
   inputWrap: {
     flexDirection: 'row',

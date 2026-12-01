@@ -3,7 +3,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as Network from 'expo-network';
-import type { Student, SwapRequest, UserProfile } from '@/constants/types';
+import type { MeetingCoordinate, Student, SwapRequest, UserProfile } from '@/constants/types';
 import { useProfile } from '@/hooks/useProfile';
 import { authService, type AuthUser } from '@/services/authService';
 import { getApiErrorMessage } from '@/services/apiError';
@@ -30,7 +30,12 @@ type AppContextValue = {
   respondToRequest: (
     id: string,
     status: 'accepted' | 'declined',
-    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
+    meeting?: {
+      mode: MeetingMode;
+      detail: string;
+      scheduledAt: string;
+      coordinates?: MeetingCoordinate;
+    }
   ) => Promise<boolean>;
   cancelRequest: (id: string) => Promise<boolean>;
   completeSwap: (
@@ -372,7 +377,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const respondToRequest = useCallback(async (
     id: string,
     status: 'accepted' | 'declined',
-    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
+    meeting?: {
+      mode: MeetingMode;
+      detail: string;
+      scheduledAt: string;
+      coordinates?: MeetingCoordinate;
+    }
   ): Promise<boolean> => {
     try {
       await swapService.respondToRequest(id, status, meeting);
