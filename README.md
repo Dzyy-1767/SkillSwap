@@ -1,5 +1,7 @@
 # SkillSwap 🔄
 
+Tukar Keahlian Mahasiswa
+
 SkillSwap adalah aplikasi mobile peer-to-peer skill exchange berbasis **Expo (React Native)** dan **Supabase**. Aplikasi ini memungkinkan mahasiswa saling bertukar keahlian tanpa biaya (misal: bertukar skill pemrograman dengan fotografi, bahasa asing dengan desain grafis).
 
 ---

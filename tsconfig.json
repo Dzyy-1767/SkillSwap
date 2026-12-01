@@ -19,6 +19,7 @@
   ],
   "exclude": [
     "SkillSwap mobile prototype (1)",
+    "src/main.tsx",
     "node_modules"
   ]
 }

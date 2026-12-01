@@ -3,9 +3,21 @@
 # dependencies
 node_modules/
 
+# logs and editor files
+logs/
+*.log
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.local
+
 # Expo
 .expo/
 dist/
+dist-ssr/
 web-build/
 expo-env.d.ts
 
