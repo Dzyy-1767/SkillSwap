@@ -100,7 +100,7 @@ npm run lint
 
 ---
 
-## Week 1
+## Week 1 — UI Mobile, Responsif, dan Aksesibilitas
 
 ### Ringkasan
 
@@ -122,52 +122,13 @@ npx expo export --platform android
 
 Preview web pada lebar 320 px dan 768 px tidak menunjukkan horizontal overflow. Pengujian langsung di Expo Go atau perangkat fisik masih perlu dilakukan.
 
-### Push ke branch Week 1
+## Week 2 — Integrasi Supabase dan RLS
 
-Nama branch:
+Week 2 berfokus pada integrasi Discover dan siklus pertukaran skill dengan Supabase, termasuk pengujian Row Level Security (RLS) antar pengguna. Lihat [rencana Week 2](./docs/sprint-02-supabase-auth.md) untuk backlog, kriteria penerimaan, risiko, dan checklist pengujian.
 
-```text
-waode-sinta-nur-dzakiyyah
-```
+## Week 3 — Chat, Notifikasi, Rating, dan Kalender
 
-Pesan commit yang disarankan:
-
-```text
-Week1: UI mobile, responsif, dan aksesibilitas
-```
-
-Jalankan dari root repository. Jika branch belum ada, buat dengan `git switch -c`; jika sudah ada, gunakan `git switch`:
-
-```bash
-git switch -c waode-sinta-nur-dzakiyyah
-git status --short
-git add .
-git diff --cached --stat
-git diff --cached
-git commit -m "Week1: UI mobile, responsif, dan aksesibilitas"
-```
-
-Periksa hasil `git diff --cached` sebelum commit dan pastikan tidak ada file rahasia. File `.env` diabaikan oleh Git; jangan paksa menambahkannya.
-
-Remote belum dikonfigurasi pada repository ini. Jika repository GitHub belum terdaftar sebagai `origin`, tambahkan URL repository Anda:
-
-```bash
-git remote add origin https://github.com/<username>/<repository>.git
-```
-
-Lalu push branch dan atur upstream:
-
-```bash
-git push -u origin waode-sinta-nur-dzakiyyah
-```
-
-## Rencana Sprint 2
-
-Sprint 2 berfokus pada menghubungkan Discover dan siklus pertukaran skill ke Supabase, termasuk pengujian RLS lintas pengguna. Lihat [rencana Sprint 2](./docs/sprint-02-supabase-auth.md) untuk backlog, kriteria penerimaan, risiko, dan checklist pengujian.
-
-## Implementasi Sprint 3
-
-Sprint 3 mencakup chat real-time, notifikasi in-app, ringkasan rating publik, dan jadwal swap yang dapat ditambahkan ke kalender perangkat. Lihat [panduan Sprint 3](./docs/sprint-03-chat-calendar-notifications-ratings.md) untuk urutan migrasi Supabase, batasan development build, dan langkah pengujian.
+Week 3 mencakup chat real-time, notifikasi in-app, ringkasan rating publik, serta jadwal swap yang dapat ditambahkan ke kalender perangkat. Lihat [panduan Week 3](./docs/sprint-03-chat-calendar-notifications-ratings.md) untuk urutan migrasi Supabase, kebutuhan development build, dan langkah pengujian.
 
 ## Week 4 — REST API
 
