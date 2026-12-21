@@ -2,8 +2,9 @@
  * Discover screen - searchable, filterable list of all students.
  * Matches prototype's Discover screen design.
  */
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Shadow, Typography } from '@/constants/theme';
 import { useAppContext } from '@/context/AppContext';
@@ -34,6 +36,27 @@ export default function DiscoverScreen() {
   } = useAppContext();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<typeof FILTERS[number]>('All skills');
+  const [refreshing, setRefreshing] = useState(false);
+  const hasFocusedOnce = useRef(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await reloadDiscover({ silent: true });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [reloadDiscover]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnce.current) {
+        hasFocusedOnce.current = true;
+        return;
+      }
+      void reloadDiscover({ silent: true });
+    }, [reloadDiscover])
+  );
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
@@ -59,6 +82,14 @@ export default function DiscoverScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { void handleRefresh(); }}
+            tintColor={Colors.lavenderDark}
+            colors={[Colors.lavenderDark]}
+          />
+        }
       >
         {/* Header */}
         <View style={styles.header}>

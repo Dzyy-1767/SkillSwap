@@ -1,4 +1,4 @@
-import type { Student, SwapRequest } from '@/constants/types';
+import type { MeetingCoordinate, Student, SwapRequest } from '@/constants/types';
 import { resolveAvatarUrls } from '@/services/avatarService';
 import { throwApiErrorIfPresent } from '@/services/apiError';
 import { getSupabaseClient } from '@/services/supabase';
@@ -15,6 +15,8 @@ type SwapRow = {
   status: SwapStatus;
   meeting_mode: MeetingMode | null;
   meeting_detail: string | null;
+  meeting_latitude: number | null;
+  meeting_longitude: number | null;
   scheduled_at: string | null;
   created_at: string;
   updated_at: string;
@@ -44,7 +46,7 @@ export type SwapListResult = {
 };
 
 const SWAP_COLUMNS =
-  'id,requester_id,recipient_id,skill_offered,skill_requested,status,meeting_mode,meeting_detail,scheduled_at,created_at,updated_at,completed_at';
+  'id,requester_id,recipient_id,skill_offered,skill_requested,status,meeting_mode,meeting_detail,meeting_latitude,meeting_longitude,scheduled_at,created_at,updated_at,completed_at';
 
 async function getSignedInUser() {
   const { data, error } = await getSupabaseClient().auth.getUser();
@@ -170,6 +172,9 @@ export const swapService = {
         date: formatDate(row.created_at),
         meetingMode: row.meeting_mode ?? undefined,
         meetingDetail: row.meeting_detail ?? undefined,
+        meetingCoordinates: row.meeting_latitude !== null && row.meeting_longitude !== null
+          ? { latitude: row.meeting_latitude, longitude: row.meeting_longitude }
+          : undefined,
         scheduledAt: row.scheduled_at ?? undefined,
         rating: rating?.stars,
         review: rating?.review || undefined,
@@ -225,7 +230,12 @@ export const swapService = {
   async respondToRequest(
     id: string,
     status: 'accepted' | 'declined',
-    meeting?: { mode: MeetingMode; detail: string; scheduledAt: string }
+    meeting?: {
+      mode: MeetingMode;
+      detail: string;
+      scheduledAt: string;
+      coordinates?: MeetingCoordinate;
+    }
   ): Promise<void> {
     const client = getSupabaseClient();
     await getSignedInUser();
@@ -233,6 +243,8 @@ export const swapService = {
       status: 'accepted' | 'declined';
       meeting_mode?: MeetingMode;
       meeting_detail?: string;
+      meeting_latitude?: number | null;
+      meeting_longitude?: number | null;
       scheduled_at?: string;
     };
     if (status === 'accepted') {
@@ -247,10 +259,27 @@ export const swapService = {
       if (meeting.mode === 'Online' && !/^https?:\/\/.+/i.test(detail)) {
         throw new Error('Online meeting details must be a complete URL');
       }
+      const coordinates = meeting.coordinates;
+      if (
+        coordinates &&
+        (
+          meeting.mode !== 'Offline' ||
+          !Number.isFinite(coordinates.latitude) ||
+          !Number.isFinite(coordinates.longitude) ||
+          coordinates.latitude < -90 ||
+          coordinates.latitude > 90 ||
+          coordinates.longitude < -180 ||
+          coordinates.longitude > 180
+        )
+      ) {
+        throw new Error('A valid map point is required for an offline meeting');
+      }
       update = {
         status,
         meeting_mode: meeting.mode,
         meeting_detail: detail,
+        meeting_latitude: coordinates?.latitude ?? null,
+        meeting_longitude: coordinates?.longitude ?? null,
         scheduled_at: scheduledAt.toISOString(),
       };
     } else {

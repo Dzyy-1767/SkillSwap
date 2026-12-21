@@ -1,6 +1,11 @@
 export type Screen = 'home' | 'discover' | 'swaps' | 'profile';
 export type AuthMode = 'login' | 'register';
 
+export type MeetingCoordinate = {
+  latitude: number;
+  longitude: number;
+};
+
 export type Student = {
   id: string;
   name: string;
@@ -28,6 +33,7 @@ export type SwapRequest = {
   date: string;
   meetingMode?: 'Offline' | 'Online';
   meetingDetail?: string;
+  meetingCoordinates?: MeetingCoordinate;
   scheduledAt?: string;
   rating?: number;
   review?: string;

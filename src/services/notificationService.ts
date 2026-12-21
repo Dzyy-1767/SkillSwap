@@ -61,6 +61,14 @@ function mapNotification(notification: Notification): NotificationItem {
   };
 }
 
+const SWAP_NOTIFICATION_TYPES = new Set<NotificationType>([
+  'swap_request',
+  'swap_accepted',
+  'swap_declined',
+  'swap_cancelled',
+  'swap_completed',
+]);
+
 export const notificationService = {
   async listMine(userId: string): Promise<NotificationItem[]> {
     const result = await getSupabaseClient()
@@ -106,6 +114,39 @@ export const notificationService = {
           filter: `user_id=eq.${userId}`,
         },
         onChange
+      )
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onError?.();
+      });
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  },
+
+  subscribeSwapEvents(
+    userId: string,
+    onSwapEvent: (type: NotificationType) => void,
+    onError?: () => void
+  ): () => void {
+    const client = getSupabaseClient();
+    const channel = client
+      .channel(`swap-notifications:${userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${userId}`,
+        },
+        (payload) => {
+          const type = (payload.new as { notification_type?: NotificationType } | null)
+            ?.notification_type;
+          if (type && SWAP_NOTIFICATION_TYPES.has(type)) {
+            onSwapEvent(type);
+          }
+        }
       )
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onError?.();

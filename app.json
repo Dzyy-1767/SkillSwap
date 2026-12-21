@@ -50,6 +50,12 @@
           "writeOnlyAccess": true,
           "writeOnlyCalendarPermission": "Allow SkillSwap to add swap sessions to your calendar."
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SkillSwap uses your location only to center the map when you choose a swap meeting point."
+        }
       ]
     ],
     "experiments": {
