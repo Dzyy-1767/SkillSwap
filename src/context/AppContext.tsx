@@ -2,17 +2,21 @@
  * AppContext - shared app state backed by the signed-in Supabase user.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import * as Network from 'expo-network';
 import type { MeetingCoordinate, Student, SwapRequest, UserProfile } from '@/constants/types';
 import { useProfile } from '@/hooks/useProfile';
 import { authService, type AuthUser } from '@/services/authService';
 import { getApiErrorMessage } from '@/services/apiError';
 import { discoveryService } from '@/services/discoveryService';
+import { notificationService } from '@/services/notificationService';
 import { ratingService, type PublicRatingSummary } from '@/services/ratingService';
 import { observeAuthAppState } from '@/services/supabase';
 import { swapService } from '@/services/swapService';
 
 type MeetingMode = 'Offline' | 'Online';
+type RefreshOptions = { silent?: boolean };
+const FOREGROUND_REFRESH_COOLDOWN_MS = 2_000;
 
 type AppContextValue = {
   requests: SwapRequest[];
@@ -52,10 +56,10 @@ type AppContextValue = {
   ) => Promise<boolean>;
   saveProfile: (profile: UserProfile) => Promise<boolean>;
   saveAvatar: (base64: string) => Promise<boolean>;
-  reloadProfile: () => Promise<void>;
-  reloadDiscover: () => Promise<boolean>;
-  reloadSwaps: () => Promise<boolean>;
-  refreshProfileRating: () => Promise<void>;
+  reloadProfile: (options?: RefreshOptions) => Promise<void>;
+  reloadDiscover: (options?: RefreshOptions) => Promise<boolean>;
+  reloadSwaps: (options?: RefreshOptions) => Promise<boolean>;
+  refreshProfileRating: (options?: RefreshOptions) => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
   authUser: AuthUser | null;
@@ -98,6 +102,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [swapsError, setSwapsError] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wasOffline = useRef(false);
+  const appStateRef = useRef<AppStateStatus>((AppState.currentState ?? 'active') as AppStateStatus);
+  const lastForegroundRefreshRef = useRef(0);
   const {
     profile,
     isLoading: profileLoading,
@@ -158,16 +164,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return ratingService.getPublicSummary(userId);
   }, [userId]);
 
-  const refreshProfileRating = useCallback(async () => {
+  const refreshProfileRating = useCallback(async (options?: RefreshOptions) => {
     if (!userId) return;
-    setProfileRatingLoading(true);
-    setProfileRatingError(null);
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setProfileRatingLoading(true);
+      setProfileRatingError(null);
+    }
     try {
       setProfileRating(await fetchProfileRating());
+      setProfileRatingError(null);
     } catch (error) {
-      setProfileRatingError(getApiErrorMessage(error, 'Ringkasan rating belum dapat dimuat.'));
+      if (!silent) {
+        setProfileRatingError(getApiErrorMessage(error, 'Ringkasan rating belum dapat dimuat.'));
+      }
     } finally {
-      setProfileRatingLoading(false);
+      if (!silent) setProfileRatingLoading(false);
     }
   }, [fetchProfileRating, userId]);
 
@@ -194,22 +206,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchProfileRating, userId]);
 
-  const reloadDiscover = useCallback(async (): Promise<boolean> => {
+  const reloadDiscover = useCallback(async (options?: RefreshOptions): Promise<boolean> => {
     if (!userId) return false;
-    setDiscoverLoading(true);
-    setDiscoverError(null);
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setDiscoverLoading(true);
+      setDiscoverError(null);
+    }
     try {
       setStudents(await fetchDiscover());
+      setDiscoverError(null);
       return true;
     } catch (error) {
-      setStudents([]);
-      setDiscoverError(getApiErrorMessage(
-        error,
-        'Discover tidak dapat dimuat. Periksa setup database lalu coba lagi.'
-      ));
+      if (!silent) {
+        setStudents([]);
+        setDiscoverError(getApiErrorMessage(
+          error,
+          'Discover tidak dapat dimuat. Periksa setup database lalu coba lagi.'
+        ));
+      }
       return false;
     } finally {
-      setDiscoverLoading(false);
+      if (!silent) setDiscoverLoading(false);
     }
   }, [fetchDiscover, userId]);
 
@@ -245,25 +263,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return swapService.listMySwaps();
   }, [userId]);
 
-  const reloadSwaps = useCallback(async (): Promise<boolean> => {
+  const reloadSwaps = useCallback(async (options?: RefreshOptions): Promise<boolean> => {
     if (!userId) return false;
-    setSwapsLoading(true);
-    setSwapsError(null);
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setSwapsLoading(true);
+      setSwapsError(null);
+    }
     try {
       const result = await fetchSwaps();
       setRequests(result.requests);
       setSwapPartners(result.partnersById);
+      setSwapsError(null);
       return true;
     } catch (error) {
-      setRequests([]);
-      setSwapPartners({});
-      setSwapsError(getApiErrorMessage(
-        error,
-        'Swap tidak dapat dimuat. Periksa schema dan kebijakan akses.'
-      ));
+      if (!silent) {
+        setRequests([]);
+        setSwapPartners({});
+        setSwapsError(getApiErrorMessage(
+          error,
+          'Swap tidak dapat dimuat. Periksa schema dan kebijakan akses.'
+        ));
+      }
       return false;
     } finally {
-      setSwapsLoading(false);
+      if (!silent) setSwapsLoading(false);
     }
   }, [fetchSwaps, userId]);
 
@@ -309,6 +333,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reloadSwaps(),
       refreshProfileRating(),
     ]);
+  }, [isOffline, refreshProfileRating, reloadDiscover, reloadProfile, reloadSwaps, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    return notificationService.subscribeSwapEvents(userId, (notificationType) => {
+      void reloadSwaps({ silent: true });
+      if (notificationType === 'swap_completed') {
+        void refreshProfileRating({ silent: true });
+      }
+    });
+  }, [refreshProfileRating, reloadSwaps, userId]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const previousState = appStateRef.current;
+      appStateRef.current = nextState;
+      const resumedFromBackground = previousState === 'background' || previousState === 'inactive';
+      if (nextState !== 'active' || !resumedFromBackground || !userId || isOffline) return;
+
+      const now = Date.now();
+      if (now - lastForegroundRefreshRef.current < FOREGROUND_REFRESH_COOLDOWN_MS) return;
+      lastForegroundRefreshRef.current = now;
+
+      void Promise.all([
+        reloadProfile({ silent: true }),
+        reloadDiscover({ silent: true }),
+        reloadSwaps({ silent: true }),
+        refreshProfileRating({ silent: true }),
+      ]);
+    });
+    return () => subscription.remove();
   }, [isOffline, refreshProfileRating, reloadDiscover, reloadProfile, reloadSwaps, userId]);
 
   const saveProfile = useCallback(async (updated: UserProfile): Promise<boolean> => {

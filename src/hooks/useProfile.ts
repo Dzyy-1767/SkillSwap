@@ -43,15 +43,19 @@ export function useProfile(authUserId?: string | null) {
   const isLoading = currentUserId !== null && (!isCurrentState || state.isLoading);
   const error = isCurrentState ? state.error : null;
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (options?: { silent?: boolean }) => {
     if (!currentUserId) return;
-    setState((current) => current.userId === currentUserId
-      ? { ...current, isLoading: true, error: null }
-      : loadingState(currentUserId));
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setState((current) => current.userId === currentUserId
+        ? { ...current, isLoading: true, error: null }
+        : loadingState(currentUserId));
+    }
     try {
       const data = await profileService.getMyProfile();
       setState({ userId: currentUserId, profile: data, isLoading: false, error: null });
     } catch (cause) {
+      if (silent) return;
       setState((current) => ({
         userId: currentUserId,
         profile: current.userId === currentUserId ? current.profile : createEmptyProfile(),

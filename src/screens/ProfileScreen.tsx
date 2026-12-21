@@ -2,11 +2,12 @@
  * Profile screen - editable user profile.
  * Route: /(tabs)/profile
  */
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,7 +21,7 @@ import {
   type CameraCapturedPicture,
   type CameraView as CameraViewInstance,
 } from 'expo-camera';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
 import { skillCatalog } from '@/constants/data';
@@ -40,6 +41,8 @@ export default function ProfileScreen() {
     profileLoading,
     profileError,
     reloadProfile,
+    refreshProfileRating,
+    reloadSwaps,
     requests,
     saveProfile,
     saveAvatar,
@@ -62,7 +65,42 @@ export default function ProfileScreen() {
   const [capturedPhoto, setCapturedPhoto] = useState<CameraCapturedPicture | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const [isSavingAvatar, setIsSavingAvatar] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasFocusedOnce = useRef(false);
+  const isBusyRef = useRef(false);
   const cameraRef = useRef<CameraViewInstance | null>(null);
+
+  useEffect(() => {
+    isBusyRef.current = editing !== null || cameraOpen;
+  }, [cameraOpen, editing]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        reloadProfile({ silent: true }),
+        refreshProfileRating({ silent: true }),
+        reloadSwaps({ silent: true }),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshProfileRating, reloadProfile, reloadSwaps]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnce.current) {
+        hasFocusedOnce.current = true;
+        return;
+      }
+      if (isBusyRef.current) return;
+      void Promise.all([
+        reloadProfile({ silent: true }),
+        refreshProfileRating({ silent: true }),
+        reloadSwaps({ silent: true }),
+      ]);
+    }, [refreshProfileRating, reloadProfile, reloadSwaps])
+  );
 
   const openAvatarCamera = async () => {
     if (profileLoading || isSavingAvatar) return;
@@ -198,6 +236,14 @@ export default function ProfileScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { void handleRefresh(); }}
+            tintColor={Colors.lavenderDark}
+            colors={[Colors.lavenderDark]}
+          />
+        }
       >
         {profileLoading && (
           <Text style={styles.profileNotice}>Memuat profil dari Supabase...</Text>

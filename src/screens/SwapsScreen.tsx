@@ -2,7 +2,7 @@
  * Swaps screen - shows active swaps and incoming requests.
  * Route: /(tabs)/swaps
  */
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   Image,
   Keyboard,
@@ -10,6 +10,7 @@ import {
   Linking,
   Modal,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,6 +19,7 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
 import { useAppContext } from '@/context/AppContext';
@@ -116,6 +118,27 @@ export default function SwapsScreen() {
     showToast,
   } = useAppContext();
   const [tab, setTab] = useState<Tab>('Active');
+  const [refreshing, setRefreshing] = useState(false);
+  const hasFocusedOnce = useRef(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await reloadSwaps({ silent: true });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [reloadSwaps]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnce.current) {
+        hasFocusedOnce.current = true;
+        return;
+      }
+      void reloadSwaps({ silent: true });
+    }, [reloadSwaps])
+  );
   const [accepting, setAccepting] = useState<SwapRequest | null>(null);
   const [meetingMode, setMeetingMode] = useState<MeetingMode | null>(null);
   const [meetingDetail, setMeetingDetail] = useState('');
@@ -251,6 +274,14 @@ export default function SwapsScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { void handleRefresh(); }}
+            tintColor={Colors.lavenderDark}
+            colors={[Colors.lavenderDark]}
+          />
+        }
       >
         {/* Header */}
         <View style={styles.header}>

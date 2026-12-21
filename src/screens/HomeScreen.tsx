@@ -2,8 +2,9 @@
  * Home screen - greeting, hero card, notification panel, and top student matches.
  * Route: /(tabs)/
  */
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,7 +12,7 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Shadow, Typography } from '@/constants/theme';
 import { useAppContext } from '@/context/AppContext';
@@ -28,6 +29,7 @@ export default function HomeScreen() {
     authUser,
     discoverLoading,
     discoverError,
+    reloadProfile,
     reloadDiscover,
     selected,
     setSelected,
@@ -45,6 +47,34 @@ export default function HomeScreen() {
     markAllRead,
   } = useNotifications(authUser?.id);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasFocusedOnce = useRef(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        reloadProfile({ silent: true }),
+        reloadDiscover({ silent: true }),
+        refreshNotifications(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshNotifications, reloadDiscover, reloadProfile]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnce.current) {
+        hasFocusedOnce.current = true;
+        return;
+      }
+      void Promise.all([
+        reloadDiscover({ silent: true }),
+        refreshNotifications(),
+      ]);
+    }, [refreshNotifications, reloadDiscover])
+  );
   const now = new Date();
   const firstName = profile.name.trim().split(/\s+/)[0] || 'there';
   const greeting = now.getHours() < 12
@@ -60,6 +90,14 @@ export default function HomeScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { void handleRefresh(); }}
+            tintColor={Colors.lavenderDark}
+            colors={[Colors.lavenderDark]}
+          />
+        }
       >
         {/* Header */}
         <View style={styles.header}>
