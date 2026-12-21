@@ -19,12 +19,15 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
-import type { Student } from '@/constants/types';
+import type { FollowSummary, Student } from '@/constants/types';
 import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/Tag';
 
 type ProfileSheetProps = {
   student: Student;
+  followSummary?: FollowSummary;
+  followBusy?: boolean;
+  onToggleFollow?: () => void;
   onClose: () => void;
   onRequest: () => void;
 };
@@ -45,8 +48,24 @@ const getCoverColor = (color: string) => {
   return map[color] || '#e4e0ff';
 };
 
-export function ProfileSheet({ student, onClose, onRequest }: ProfileSheetProps) {
+export function ProfileSheet({
+  student,
+  followSummary,
+  followBusy = false,
+  onToggleFollow,
+  onClose,
+  onRequest,
+}: ProfileSheetProps) {
   const coverBg = getCoverColor(student.color);
+  const followStatus = followSummary?.status ?? 'none';
+  const followLabel =
+    followStatus === 'mutual'
+      ? 'Saling mengikuti'
+      : followStatus === 'following'
+        ? 'Mengikuti'
+        : followStatus === 'follower'
+          ? 'Follow balik'
+          : 'Follow';
   const [sheetOffset] = useState(() => new Animated.Value(Dimensions.get('window').height));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
   const isClosing = useRef(false);
@@ -154,10 +173,24 @@ export function ProfileSheet({ student, onClose, onRequest }: ProfileSheetProps)
               </View>
 
               {/* Identity */}
-              <Text style={styles.name} accessibilityRole="header">{student.name}</Text>
+              <View style={styles.nameRow}>
+                <Text style={styles.name} accessibilityRole="header">{student.name}</Text>
+                {followStatus === 'mutual' && (
+                  <Tag tone="green">Mutual</Tag>
+                )}
+                {followStatus === 'follower' && (
+                  <Tag tone="gray">Mengikutimu</Tag>
+                )}
+              </View>
               <Text style={styles.subtitle}>
                 {[student.major, student.year].filter(Boolean).join(' · ') || 'Mahasiswa'}
               </Text>
+
+              {followSummary && (
+                <Text style={styles.followCounts}>
+                  {`${followSummary.followersCount} Followers · ${followSummary.followingCount} Following`}
+                </Text>
+              )}
 
               {/* Stats row: rating & completed swaps */}
               {(student.rating || student.ratingCount !== undefined || student.sessions !== undefined) && (
@@ -224,16 +257,62 @@ export function ProfileSheet({ student, onClose, onRequest }: ProfileSheetProps)
                 </View>
               </View>
 
-              {/* Request Button CTA */}
-              <TouchableOpacity
-                style={styles.requestButton}
-                onPress={() => dismiss(onRequest)}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-              >
-                <Text style={styles.requestButtonText}>Request a skill swap</Text>
-                <Icon name="arrow" size={16} color={Colors.white} />
-              </TouchableOpacity>
+              {/* Action buttons */}
+              <View style={styles.ctaRow}>
+                {onToggleFollow && (
+                  <TouchableOpacity
+                    style={[
+                      styles.followButton,
+                      followStatus === 'none' && styles.followButtonNone,
+                      followStatus === 'following' && styles.followButtonFollowing,
+                      followStatus === 'follower' && styles.followButtonFollower,
+                      followStatus === 'mutual' && styles.followButtonMutual,
+                      followBusy && styles.followButtonBusy,
+                    ]}
+                    onPress={onToggleFollow}
+                    disabled={followBusy}
+                    activeOpacity={0.82}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      followStatus === 'mutual'
+                        ? `Berhenti mengikuti ${student.name} (saling mengikuti)`
+                        : followStatus === 'following'
+                          ? `Berhenti mengikuti ${student.name}`
+                          : followStatus === 'follower'
+                            ? `Follow balik ${student.name}`
+                            : `Follow ${student.name}`
+                    }
+                  >
+                    {followStatus === 'mutual' && (
+                      <Icon name="check" size={15} color={Colors.blueDark} />
+                    )}
+                    <Text
+                      style={[
+                        styles.followButtonText,
+                        followStatus === 'none' && styles.followTextNone,
+                        followStatus === 'following' && styles.followTextFollowing,
+                        followStatus === 'follower' && styles.followTextFollower,
+                        followStatus === 'mutual' && styles.followTextMutual,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {followLabel}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                <TouchableOpacity
+                  style={styles.requestButton}
+                  onPress={() => dismiss(onRequest)}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.requestButtonText} numberOfLines={1}>
+                    {onToggleFollow ? 'Request swap' : 'Request a skill swap'}
+                  </Text>
+                  <Icon name="arrow" size={16} color={Colors.white} />
+                </TouchableOpacity>
+              </View>
             </View>
           </ScrollView>
 
@@ -349,18 +428,32 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.lavenderDark,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   name: {
     fontFamily: Typography.fontFamily,
     fontSize: 24,
     fontWeight: '800',
     letterSpacing: -0.5,
     color: Colors.ink,
+    flexShrink: 1,
   },
   subtitle: {
     fontFamily: Typography.fontFamily,
     fontSize: 13,
     color: Colors.muted,
     marginTop: 3,
+  },
+  followCounts: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.muted,
+    marginTop: 8,
   },
   statsRow: {
     flexDirection: 'row',
@@ -456,13 +549,68 @@ const styles = StyleSheet.create({
     color: Colors.ink,
     marginTop: 2,
   },
+  ctaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  followButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 15,
+    minHeight: 48,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  followButtonNone: {
+    backgroundColor: Colors.lavenderLight,
+    borderColor: Colors.lavender,
+  },
+  followButtonFollowing: {
+    backgroundColor: Colors.white,
+    borderColor: Colors.line,
+  },
+  followButtonFollower: {
+    backgroundColor: Colors.lavender,
+    borderColor: Colors.lavender,
+  },
+  followButtonMutual: {
+    backgroundColor: Colors.blueLight,
+    borderColor: Colors.blue,
+  },
+  followButtonBusy: {
+    opacity: 0.7,
+  },
+  followButtonText: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  followTextNone: {
+    color: Colors.lavenderDark,
+  },
+  followTextFollowing: {
+    color: Colors.ink,
+  },
+  followTextFollower: {
+    color: Colors.white,
+  },
+  followTextMutual: {
+    color: Colors.blueDark,
+  },
   requestButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     backgroundColor: Colors.ink,
     borderRadius: 16,
+    paddingHorizontal: 14,
     paddingVertical: 15,
     minHeight: 48,
     ...Shadow.button,

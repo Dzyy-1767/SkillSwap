@@ -11,6 +11,8 @@ type Props = {
   major: string;
   year: string;
   image: string;
+  followersCount?: number;
+  followingCount?: number;
   rating?: string;
   swapCount?: number;
   skillCount?: number;
@@ -22,6 +24,8 @@ export function ProfileHeroCard({
   major,
   year,
   image,
+  followersCount,
+  followingCount,
   rating = '4.9',
   swapCount = 14,
   skillCount = 6,
@@ -54,6 +58,11 @@ export function ProfileHeroCard({
             <Text style={styles.profileMeta}>
               {major} · {year}
             </Text>
+            {followersCount !== undefined && followingCount !== undefined && (
+              <Text style={styles.followCounts}>
+                {`${followersCount} Followers · ${followingCount} Following`}
+              </Text>
+            )}
           </View>
         )}
 
@@ -134,6 +143,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   profileMeta: { fontFamily: Typography.fontFamily, fontSize: 13, color: Colors.muted, textAlign: 'center' },
+  followCounts: { fontFamily: Typography.fontFamily, fontSize: 12, fontWeight: '600', color: Colors.muted, textAlign: 'center', marginTop: 2 },
   statsRow: {
     flexDirection: 'row',
     backgroundColor: '#f7f6fb',

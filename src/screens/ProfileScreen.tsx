@@ -38,6 +38,9 @@ export default function ProfileScreen() {
     profileRating,
     profileRatingLoading,
     profileRatingError,
+    ownFollowSummary,
+    ownFollowLoading,
+    refreshFollowSummaries,
     profileLoading,
     profileError,
     reloadProfile,
@@ -80,12 +83,13 @@ export default function ProfileScreen() {
       await Promise.all([
         reloadProfile({ silent: true }),
         refreshProfileRating({ silent: true }),
+        refreshFollowSummaries({ silent: true }),
         reloadSwaps({ silent: true }),
       ]);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshProfileRating, reloadProfile, reloadSwaps]);
+  }, [refreshFollowSummaries, refreshProfileRating, reloadProfile, reloadSwaps]);
 
   useFocusEffect(
     useCallback(() => {
@@ -97,9 +101,10 @@ export default function ProfileScreen() {
       void Promise.all([
         reloadProfile({ silent: true }),
         refreshProfileRating({ silent: true }),
+        refreshFollowSummaries({ silent: true }),
         reloadSwaps({ silent: true }),
       ]);
-    }, [refreshProfileRating, reloadProfile, reloadSwaps])
+    }, [refreshFollowSummaries, refreshProfileRating, reloadProfile, reloadSwaps])
   );
 
   const openAvatarCamera = async () => {
@@ -346,6 +351,11 @@ export default function ProfileScreen() {
               <View style={styles.profileInfo}>
                 <Text style={styles.profileName}>{profile.name}</Text>
                 <Text style={styles.profileMeta}>{profile.major} · {profile.year}</Text>
+                <Text style={styles.followCounts}>
+                  {ownFollowLoading
+                    ? '… Followers · … Following'
+                    : `${ownFollowSummary.followersCount} Followers · ${ownFollowSummary.followingCount} Following`}
+                </Text>
               </View>
             )}
 
@@ -922,6 +932,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.muted,
     textAlign: 'center',
+  },
+  followCounts: {
+    fontFamily: Typography.fontFamily,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.muted,
+    textAlign: 'center',
+    marginTop: 2,
   },
   statsRow: {
     flexDirection: 'row',

@@ -21,11 +21,15 @@ import { StudentCard } from '@/components/StudentCard';
 import { ProfileSheet } from '@/components/ProfileSheet';
 import { Toast } from '@/components/Toast';
 
-const FILTERS = ['All skills', 'Design', 'Languages', 'Tech', 'Music'] as const;
+const FILTERS = ['All skills', 'Mutual', 'Mengikuti', 'Design', 'Languages', 'Tech', 'Music'] as const;
 
 export default function DiscoverScreen() {
   const {
     students,
+    followSummaries,
+    followBusyIds,
+    refreshFollowSummaries,
+    toggleFollow,
     discoverLoading,
     discoverError,
     reloadDiscover,
@@ -42,11 +46,14 @@ export default function DiscoverScreen() {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await reloadDiscover({ silent: true });
+      await Promise.all([
+        reloadDiscover({ silent: true }),
+        refreshFollowSummaries({ silent: true }),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [reloadDiscover]);
+  }, [refreshFollowSummaries, reloadDiscover]);
 
   useFocusEffect(
     useCallback(() => {
@@ -54,8 +61,11 @@ export default function DiscoverScreen() {
         hasFocusedOnce.current = true;
         return;
       }
-      void reloadDiscover({ silent: true });
-    }, [reloadDiscover])
+      void Promise.all([
+        reloadDiscover({ silent: true }),
+        refreshFollowSummaries({ silent: true }),
+      ]);
+    }, [refreshFollowSummaries, reloadDiscover])
   );
 
   const filtered = useMemo(() => {
@@ -64,15 +74,18 @@ export default function DiscoverScreen() {
       const searchable = [s.name, s.major, ...s.teaches, ...s.learns]
         .join(' ')
         .toLowerCase();
+      const summary = followSummaries[s.id];
       const filterMatch =
         filter === 'All skills' ||
+        (filter === 'Mutual' && summary?.status === 'mutual') ||
+        (filter === 'Mengikuti' && Boolean(summary?.isFollowing)) ||
         (filter === 'Design' && /design|figma|illustration|photography/.test(searchable)) ||
         (filter === 'Languages' && /spanish|french/.test(searchable)) ||
         (filter === 'Tech' && /python|web/.test(searchable)) ||
         (filter === 'Music' && /guitar|music|piano/.test(searchable));
       return searchable.includes(q) && filterMatch;
     });
-  }, [filter, query, students]);
+  }, [filter, followSummaries, query, students]);
 
   return (
     <View style={styles.root}>
@@ -160,16 +173,29 @@ export default function DiscoverScreen() {
             </TouchableOpacity>
           )}
           {!discoverLoading && !discoverError && filtered.map((s) => (
-            <StudentCard key={s.id} student={s} onView={() => setSelected(s)} />
+            <StudentCard
+              key={s.id}
+              student={s}
+              followStatus={followSummaries[s.id]?.status}
+              onView={() => setSelected(s)}
+            />
           ))}
           {!discoverLoading && !discoverError && !filtered.length && (
             <View style={styles.emptyState}>
               <View style={styles.emptyIcon}>
                 <Icon name="search" size={28} color={Colors.lavenderDark} />
               </View>
-              <Text style={styles.emptyTitle}>No matches yet</Text>
+              <Text style={styles.emptyTitle}>
+                {filter === 'Mutual'
+                  ? 'Belum ada mutual follow'
+                  : filter === 'Mengikuti'
+                    ? 'Belum ada yang diikuti'
+                    : 'No matches yet'}
+              </Text>
               <Text style={styles.emptyBody}>
-                Try another name, skill, or category.
+                {filter === 'Mutual' || filter === 'Mengikuti'
+                  ? 'Jelajahi All skills dan ikuti mahasiswa yang cocok untuk belajar bersama.'
+                  : 'Try another name, skill, or category.'}
               </Text>
             </View>
           )}
@@ -179,6 +205,9 @@ export default function DiscoverScreen() {
       {selected && (
         <ProfileSheet
           student={selected}
+          followSummary={followSummaries[selected.id]}
+          followBusy={Boolean(followBusyIds[selected.id])}
+          onToggleFollow={() => { void toggleFollow(selected); }}
           onClose={() => setSelected(null)}
           onRequest={() => { void submitRequest(selected); }}
         />

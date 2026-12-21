@@ -14,6 +14,7 @@ import {
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProvider, useAppContext } from '@/context/AppContext';
+import { ChatOverlayHost, ChatOverlayProvider } from '@/components/swap/ChatOverlayContext';
 import { NetworkStatusBanner } from '@/components/NetworkStatusBanner';
 import { Colors, Shadow, Typography } from '@/constants/theme';
 import { Icon } from '@/components/Icon';
@@ -37,7 +38,7 @@ export default function RootLayout() {
 }
 
 function AppRoutes({ isDesktop }: { isDesktop: boolean }) {
-  const { isAuthenticated, isLoading, isOffline } = useAppContext();
+  const { isAuthenticated, isLoading, isOffline, requests } = useAppContext();
   return (
       <View style={[styles.stage, isDesktop && styles.desktopStage]}>
         <NetworkStatusBanner isOffline={isOffline} />
@@ -50,24 +51,27 @@ function AppRoutes({ isDesktop }: { isDesktop: boolean }) {
           </View>
         )}
 
-        <View style={[styles.shell, isDesktop && styles.desktopShell]}>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: Colors.paper },
-            }}
-          >
-            <Stack.Screen name="index" />
-            <Stack.Protected guard={!isLoading && !isAuthenticated}>
-              <Stack.Screen name="login" />
-              <Stack.Screen name="register" />
-              <Stack.Screen name="auth" />
-            </Stack.Protected>
-            <Stack.Protected guard={!isLoading && isAuthenticated}>
-              <Stack.Screen name="(tabs)" />
-            </Stack.Protected>
-          </Stack>
-        </View>
+        <ChatOverlayProvider>
+          <View style={[styles.shell, isDesktop && styles.desktopShell]}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: Colors.paper },
+              }}
+            >
+              <Stack.Screen name="index" />
+              <Stack.Protected guard={!isLoading && !isAuthenticated}>
+                <Stack.Screen name="login" />
+                <Stack.Screen name="register" />
+                <Stack.Screen name="auth" />
+              </Stack.Protected>
+              <Stack.Protected guard={!isLoading && isAuthenticated}>
+                <Stack.Screen name="(tabs)" />
+              </Stack.Protected>
+            </Stack>
+            <ChatOverlayHost isAuthenticated={isAuthenticated} requests={requests} />
+          </View>
+        </ChatOverlayProvider>
       </View>
   );
 }

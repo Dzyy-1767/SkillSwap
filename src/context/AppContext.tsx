@@ -4,11 +4,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as Network from 'expo-network';
-import type { MeetingCoordinate, Student, SwapRequest, UserProfile } from '@/constants/types';
+import type { FollowSummary, MeetingCoordinate, Student, SwapRequest, UserProfile } from '@/constants/types';
 import { useProfile } from '@/hooks/useProfile';
 import { authService, type AuthUser } from '@/services/authService';
 import { getApiErrorMessage } from '@/services/apiError';
 import { discoveryService } from '@/services/discoveryService';
+import { deriveFollowStatus, EMPTY_FOLLOW_SUMMARY, followService } from '@/services/followService';
 import { notificationService } from '@/services/notificationService';
 import { ratingService, type PublicRatingSummary } from '@/services/ratingService';
 import { observeAuthAppState } from '@/services/supabase';
@@ -26,6 +27,10 @@ type AppContextValue = {
   profileRating: PublicRatingSummary | null;
   profileRatingLoading: boolean;
   profileRatingError: string | null;
+  ownFollowSummary: FollowSummary;
+  ownFollowLoading: boolean;
+  followSummaries: Record<string, FollowSummary>;
+  followBusyIds: Record<string, boolean>;
   selected: Student | null;
   setSelected: (student: Student | null) => void;
   toast: string;
@@ -60,6 +65,8 @@ type AppContextValue = {
   reloadDiscover: (options?: RefreshOptions) => Promise<boolean>;
   reloadSwaps: (options?: RefreshOptions) => Promise<boolean>;
   refreshProfileRating: (options?: RefreshOptions) => Promise<void>;
+  refreshFollowSummaries: (options?: RefreshOptions) => Promise<void>;
+  toggleFollow: (student: Student) => Promise<boolean>;
   isAuthenticated: boolean;
   isLoading: boolean;
   authUser: AuthUser | null;
@@ -94,6 +101,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [profileRating, setProfileRating] = useState<PublicRatingSummary | null>(null);
   const [profileRatingLoading, setProfileRatingLoading] = useState(false);
   const [profileRatingError, setProfileRatingError] = useState<string | null>(null);
+  const [ownFollowSummary, setOwnFollowSummary] = useState<FollowSummary>(EMPTY_FOLLOW_SUMMARY);
+  const [ownFollowLoading, setOwnFollowLoading] = useState(false);
+  const [followSummaries, setFollowSummaries] = useState<Record<string, FollowSummary>>({});
+  const [followBusyIds, setFollowBusyIds] = useState<Record<string, boolean>>({});
+  const followBusyRef = useRef<Set<string>>(new Set());
+  const studentsRef = useRef<Student[]>([]);
   const [selected, setSelected] = useState<Student | null>(null);
   const [toast, setToast] = useState('');
   const [discoverLoading, setDiscoverLoading] = useState(false);
@@ -130,6 +143,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setProfileRating(null);
       setProfileRatingLoading(Boolean(nextId));
       setProfileRatingError(null);
+      setOwnFollowSummary(EMPTY_FOLLOW_SUMMARY);
+      setOwnFollowLoading(Boolean(nextId));
+      setFollowSummaries({});
+      setFollowBusyIds({});
+      followBusyRef.current.clear();
     }
     setAuthUser(user);
   }, []);
@@ -321,6 +339,128 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [fetchSwaps, userId]);
 
   useEffect(() => {
+    studentsRef.current = students;
+  }, [students]);
+
+  const fetchFollowSummariesFor = useCallback(async (profileIds: string[]) => {
+    if (!userId) return null;
+    return followService.getSummaries([userId, ...profileIds]);
+  }, [userId]);
+
+  const refreshFollowSummaries = useCallback(async (options?: RefreshOptions) => {
+    if (!userId) return;
+    const silent = options?.silent ?? false;
+    if (!silent) setOwnFollowLoading(true);
+    try {
+      const targetIds = studentsRef.current.map((student) => student.id);
+      const summaries = await fetchFollowSummariesFor(targetIds);
+      if (!summaries) return;
+      setOwnFollowSummary(summaries[userId] ?? EMPTY_FOLLOW_SUMMARY);
+      setFollowSummaries((previous) => {
+        const next = { ...previous };
+        for (const id of targetIds) {
+          next[id] = summaries[id] ?? EMPTY_FOLLOW_SUMMARY;
+        }
+        return next;
+      });
+    } catch {
+      // Keep existing follow state on transient errors or before migration is applied.
+    } finally {
+      if (!silent) setOwnFollowLoading(false);
+    }
+  }, [fetchFollowSummariesFor, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const targetIds = students.map((student) => student.id);
+    void fetchFollowSummariesFor(targetIds)
+      .then((summaries) => {
+        if (!active || !summaries) return;
+        setOwnFollowSummary(summaries[userId] ?? EMPTY_FOLLOW_SUMMARY);
+        setFollowSummaries((previous) => {
+          const next = { ...previous };
+          for (const id of targetIds) {
+            next[id] = summaries[id] ?? EMPTY_FOLLOW_SUMMARY;
+          }
+          return next;
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setOwnFollowLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchFollowSummariesFor, students, userId]);
+
+  const toggleFollow = useCallback(async (student: Student): Promise<boolean> => {
+    if (!userId || student.id === userId) return false;
+    if (followBusyRef.current.has(student.id)) return false;
+
+    const previousTarget = followSummaries[student.id] ?? EMPTY_FOLLOW_SUMMARY;
+    const previousOwn = ownFollowSummary;
+    const nextIsFollowing = !previousTarget.isFollowing;
+    const nextStatus = deriveFollowStatus(nextIsFollowing, previousTarget.isFollower);
+    const delta = nextIsFollowing ? 1 : -1;
+
+    followBusyRef.current.add(student.id);
+    setFollowBusyIds((current) => ({ ...current, [student.id]: true }));
+    setFollowSummaries((current) => ({
+      ...current,
+      [student.id]: {
+        ...previousTarget,
+        followersCount: Math.max(0, previousTarget.followersCount + delta),
+        isFollowing: nextIsFollowing,
+        status: nextStatus,
+      },
+    }));
+    setOwnFollowSummary((current) => ({
+      ...current,
+      followingCount: Math.max(0, current.followingCount + delta),
+    }));
+
+    try {
+      if (nextIsFollowing) {
+        await followService.follow(userId, student.id);
+        showToast(nextStatus === 'mutual'
+          ? `Kamu dan ${student.name} sekarang saling mengikuti.`
+          : `Sekarang mengikuti ${student.name}.`);
+      } else {
+        await followService.unfollow(userId, student.id);
+        showToast(`Berhenti mengikuti ${student.name}.`);
+      }
+
+      const fresh = await followService.getSummaries([userId, student.id]);
+      setOwnFollowSummary(fresh[userId] ?? EMPTY_FOLLOW_SUMMARY);
+      setFollowSummaries((current) => ({
+        ...current,
+        [student.id]: fresh[student.id] ?? EMPTY_FOLLOW_SUMMARY,
+      }));
+      return true;
+    } catch (error) {
+      setFollowSummaries((current) => ({
+        ...current,
+        [student.id]: previousTarget,
+      }));
+      setOwnFollowSummary(previousOwn);
+      showToast(getApiErrorMessage(
+        error,
+        'Status follow belum dapat diperbarui. Periksa migrasi database lalu coba lagi.'
+      ));
+      return false;
+    } finally {
+      followBusyRef.current.delete(student.id);
+      setFollowBusyIds((current) => {
+        const next = { ...current };
+        delete next[student.id];
+        return next;
+      });
+    }
+  }, [followSummaries, ownFollowSummary, showToast, userId]);
+
+  useEffect(() => {
     if (isOffline) {
       wasOffline.current = true;
       return;
@@ -332,8 +472,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reloadDiscover(),
       reloadSwaps(),
       refreshProfileRating(),
+      refreshFollowSummaries(),
     ]);
-  }, [isOffline, refreshProfileRating, reloadDiscover, reloadProfile, reloadSwaps, userId]);
+  }, [isOffline, refreshFollowSummaries, refreshProfileRating, reloadDiscover, reloadProfile, reloadSwaps, userId]);
 
   useEffect(() => {
     if (!userId) return;
@@ -344,6 +485,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     });
   }, [refreshProfileRating, reloadSwaps, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    return notificationService.subscribeFollowEvents(userId, () => {
+      void refreshFollowSummaries({ silent: true });
+    });
+  }, [refreshFollowSummaries, userId]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -361,10 +509,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reloadDiscover({ silent: true }),
         reloadSwaps({ silent: true }),
         refreshProfileRating({ silent: true }),
+        refreshFollowSummaries({ silent: true }),
       ]);
     });
     return () => subscription.remove();
-  }, [isOffline, refreshProfileRating, reloadDiscover, reloadProfile, reloadSwaps, userId]);
+  }, [isOffline, refreshFollowSummaries, refreshProfileRating, reloadDiscover, reloadProfile, reloadSwaps, userId]);
 
   const saveProfile = useCallback(async (updated: UserProfile): Promise<boolean> => {
     try {
@@ -547,6 +696,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         profileRating,
         profileRatingLoading,
         profileRatingError,
+        ownFollowSummary,
+        ownFollowLoading,
+        followSummaries,
+        followBusyIds,
         selected,
         setSelected,
         toast,
@@ -562,6 +715,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reloadDiscover,
         reloadSwaps,
         refreshProfileRating,
+        refreshFollowSummaries,
+        toggleFollow,
         isAuthenticated,
         isLoading,
         authUser,

@@ -4,17 +4,23 @@
  */
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
-import type { Student } from '@/constants/types';
+import type { FollowStatus, Student } from '@/constants/types';
 import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/Tag';
 
 type StudentCardProps = {
   student: Student;
+  followStatus?: FollowStatus;
   onView: () => void;
   featured?: boolean;
 };
 
-export function StudentCard({ student, onView, featured = false }: StudentCardProps) {
+export function StudentCard({
+  student,
+  followStatus = 'none',
+  onView,
+  featured = false,
+}: StudentCardProps) {
   return (
     <View style={[styles.card, featured && styles.featuredCard]}>
       {/* Top row: avatar + summary */}
@@ -44,7 +50,10 @@ export function StudentCard({ student, onView, featured = false }: StudentCardPr
           <Text style={styles.meta} numberOfLines={2}>
             {student.major} · {student.year}
           </Text>
-          {(student.rating || student.ratingCount !== undefined || student.sessions !== undefined) && (
+          {(student.rating ||
+            student.ratingCount !== undefined ||
+            student.sessions !== undefined ||
+            followStatus !== 'none') && (
             <View style={styles.ratingRow}>
               {student.rating && <Icon name="star" size={13} color="#f0b64d" />}
               {student.rating && <Text style={styles.ratingText}>{student.rating}</Text>}
@@ -57,6 +66,9 @@ export function StudentCard({ student, onView, featured = false }: StudentCardPr
                   {student.rating ? '· ' : ''}{student.sessions} swaps
                 </Text>
               )}
+              {followStatus === 'mutual' && <Tag tone="green">Mutual</Tag>}
+              {followStatus === 'following' && <Tag tone="blue">Mengikuti</Tag>}
+              {followStatus === 'follower' && <Tag tone="gray">Mengikutimu</Tag>}
             </View>
           )}
         </View>
@@ -194,7 +206,8 @@ const styles = StyleSheet.create({
   ratingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    flexWrap: 'wrap',
+    gap: 5,
   },
   ratingText: {
     fontFamily: Typography.fontFamily,

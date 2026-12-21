@@ -6,6 +6,16 @@ export type MeetingCoordinate = {
   longitude: number;
 };
 
+export type FollowStatus = 'none' | 'following' | 'follower' | 'mutual';
+
+export type FollowSummary = {
+  followersCount: number;
+  followingCount: number;
+  isFollowing: boolean;
+  isFollower: boolean;
+  status: FollowStatus;
+};
+
 export type Student = {
   id: string;
   name: string;

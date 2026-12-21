@@ -2,8 +2,11 @@
  * Swaps screen - shows active swaps and incoming requests.
  * Route: /(tabs)/swaps
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Dimensions,
+  Easing,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -17,10 +20,11 @@ import {
   TextInput,
   TouchableOpacity,
   TouchableWithoutFeedback,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Radius, Shadow, Typography } from '@/constants/theme';
 import { useAppContext } from '@/context/AppContext';
 import type { MeetingCoordinate, Student, SwapRequest } from '@/constants/types';
@@ -29,7 +33,7 @@ import { Icon } from '@/components/Icon';
 import { Tag } from '@/components/Tag';
 import { Toast } from '@/components/Toast';
 import { RatingModal } from '@/components/RatingModal';
-import { ChatModal } from '@/components/swap/ChatModal';
+import { useChatOverlay } from '@/components/swap/ChatOverlayContext';
 import { MeetingLocationPicker } from '@/components/swap/MeetingLocationPicker';
 import { SwapDateTimePicker, type SwapDateTimePickerMode } from '@/components/ui/SwapDateTimePicker';
 
@@ -118,8 +122,14 @@ export default function SwapsScreen() {
     showToast,
   } = useAppContext();
   const [tab, setTab] = useState<Tab>('Active');
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [refreshing, setRefreshing] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const hasFocusedOnce = useRef(false);
+  const [meetingSheetOffset] = useState(() => new Animated.Value(Dimensions.get('window').height));
+  const [meetingBackdropOpacity] = useState(() => new Animated.Value(0));
+  const isMeetingClosing = useRef(false);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -151,7 +161,7 @@ export default function SwapsScreen() {
   const [schedulePicker, setSchedulePicker] = useState<SwapDateTimePickerMode | null>(null);
   const [ratingTarget, setRatingTarget] = useState<SwapRequest | null>(null);
   const [isCompleting, setIsCompleting] = useState(false);
-  const [chatTarget, setChatTarget] = useState<SwapRequest | null>(null);
+  const { openChat } = useChatOverlay();
 
   const getPartner = (id: string) => swapPartners[id] ?? getFallbackPartner(id);
   const updateScheduledAt = (value: Date) => {
@@ -180,15 +190,71 @@ export default function SwapsScreen() {
 
   const completedCount = requests.filter((r) => r.status === 'Completed').length;
 
-  const closeMeeting = () => {
-    setAccepting(null);
-    setMeetingMode(null);
-    setMeetingDetail('');
-    setMeetingCoordinates(null);
-    setIsMapPickerVisible(false);
-    setMeetingError('');
-    setSchedulePicker(null);
+  const closeMeeting = (afterClose?: () => void) => {
+    if (!accepting || isMeetingClosing.current) return;
+    isMeetingClosing.current = true;
+    Keyboard.dismiss();
+    Animated.parallel([
+      Animated.timing(meetingSheetOffset, {
+        toValue: Dimensions.get('window').height,
+        duration: 240,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(meetingBackdropOpacity, {
+        toValue: 0,
+        duration: 200,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (!finished) {
+        isMeetingClosing.current = false;
+        return;
+      }
+      setAccepting(null);
+      setMeetingMode(null);
+      setMeetingDetail('');
+      setMeetingCoordinates(null);
+      setIsMapPickerVisible(false);
+      setMeetingError('');
+      setSchedulePicker(null);
+      isMeetingClosing.current = false;
+      afterClose?.();
+    });
   };
+
+  useEffect(() => {
+    if (!accepting) return;
+    isMeetingClosing.current = false;
+    meetingSheetOffset.setValue(Dimensions.get('window').height);
+    meetingBackdropOpacity.setValue(0);
+    Animated.parallel([
+      Animated.spring(meetingSheetOffset, {
+        toValue: 0,
+        damping: 26,
+        stiffness: 230,
+        mass: 0.9,
+        useNativeDriver: true,
+      }),
+      Animated.timing(meetingBackdropOpacity, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [accepting, meetingBackdropOpacity, meetingSheetOffset]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const startAccepting = (request: SwapRequest) => {
     setAccepting(request);
@@ -243,8 +309,7 @@ export default function SwapsScreen() {
       setMeetingError('Permintaan belum tersimpan. Periksa koneksi dan coba lagi.');
       return;
     }
-    closeMeeting();
-    setTab('Active');
+    closeMeeting(() => setTab('Active'));
   };
 
   const openMeetingMap = async (coordinate: MeetingCoordinate) => {
@@ -418,12 +483,22 @@ export default function SwapsScreen() {
                   <View style={styles.swapFeatureActions}>
                     <TouchableOpacity
                       style={styles.featureAction}
-                      onPress={() => setChatTarget(request)}
+                      onPress={() => {
+                        if (!authUser) return;
+                        openChat({
+                          swapId: request.id,
+                          partnerName: student.name,
+                          userId: authUser.id,
+                          readOnly: request.status === 'Completed',
+                        });
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={`Chat dengan ${student.name}`}
                     >
                       <Icon name="message" size={15} color={Colors.lavenderDark} />
-                      <Text style={styles.featureActionText}>Chat dengan mitra</Text>
+                      <Text style={styles.featureActionText}>
+                        {request.status === 'Completed' ? 'Riwayat chat' : 'Chat dengan mitra'}
+                      </Text>
                     </TouchableOpacity>
                     {request.status === 'Accepted' &&
                       request.scheduledAt &&
@@ -614,19 +689,37 @@ export default function SwapsScreen() {
         <Modal
           visible
           transparent
-          animationType="slide"
-          onRequestClose={closeMeeting}
+          animationType="none"
+          onRequestClose={() => closeMeeting()}
           statusBarTranslucent
         >
-          <KeyboardAvoidingView
-            style={styles.overlay}
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          >
-            <TouchableWithoutFeedback onPress={closeMeeting}>
-              <View style={StyleSheet.absoluteFill} />
+          <View style={styles.modalRoot}>
+            <TouchableWithoutFeedback onPress={() => closeMeeting()}>
+              <Animated.View style={[styles.backdrop, { opacity: meetingBackdropOpacity }]} />
             </TouchableWithoutFeedback>
 
-            <View style={styles.modal}>
+            <KeyboardAvoidingView
+              style={[styles.keyboardWrap, { paddingTop: insets.top }]}
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              pointerEvents="box-none"
+            >
+              <Animated.View
+                style={[
+                  styles.modal,
+                  {
+                    maxHeight: Math.max(320, windowHeight - insets.top - 24),
+                    transform: [{ translateY: meetingSheetOffset }],
+                  },
+                ]}
+              >
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={[
+                    styles.modalScrollContent,
+                    { paddingBottom: keyboardVisible ? 16 : Math.max(insets.bottom, 20) },
+                  ]}
+                >
               {/* Modal header */}
               <View style={styles.modalHeader}>
                 <View style={styles.modalIcon}>
@@ -638,7 +731,7 @@ export default function SwapsScreen() {
                 </View>
                 <TouchableOpacity
                   style={styles.modalCloseButton}
-                  onPress={closeMeeting}
+                  onPress={() => closeMeeting()}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Tutup pilihan cara bertemu"
@@ -822,7 +915,6 @@ export default function SwapsScreen() {
                           : 'https://meet.google.com/...'
                       }
                       placeholderTextColor={Colors.muted}
-                      autoFocus
                       keyboardType={meetingMode === 'Online' ? 'url' : 'default'}
                       autoCapitalize="none"
                     />
@@ -869,7 +961,7 @@ export default function SwapsScreen() {
 
               {/* Actions */}
               <View style={styles.modalActions}>
-                <TouchableOpacity style={styles.declineButton} onPress={closeMeeting}>
+                <TouchableOpacity style={styles.declineButton} onPress={() => closeMeeting()}>
                   <Text style={styles.declineText}>Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.acceptButton} onPress={confirmMeeting}>
@@ -877,9 +969,9 @@ export default function SwapsScreen() {
                   <Icon name="arrow" size={15} color={Colors.white} />
                 </TouchableOpacity>
               </View>
-
-              <SafeAreaView edges={['bottom']} />
-            </View>
+                </ScrollView>
+              </Animated.View>
+            </KeyboardAvoidingView>
             {isMapPickerVisible && (
               <MeetingLocationPicker
                 initialCoordinate={meetingCoordinates}
@@ -891,7 +983,7 @@ export default function SwapsScreen() {
                 }}
               />
             )}
-          </KeyboardAvoidingView>
+          </View>
         </Modal>
       )}
 
@@ -927,15 +1019,6 @@ export default function SwapsScreen() {
         }
         isExistingRating={!isCompleting && !!ratingTarget?.rating}
       />
-
-      {chatTarget && authUser && (
-        <ChatModal
-          swapId={chatTarget.id}
-          partnerName={getPartner(chatTarget.studentId).name}
-          userId={authUser.id}
-          onClose={() => setChatTarget(null)}
-        />
-      )}
 
       {toast ? <Toast message={toast} /> : null}
     </View>
@@ -1133,15 +1216,30 @@ const styles = StyleSheet.create({
   emptyTitle: { fontFamily: Typography.fontFamily, fontSize: 18, fontWeight: '700', color: Colors.ink },
   emptyBody: { fontFamily: Typography.fontFamily, fontSize: 13, color: Colors.muted, textAlign: 'center', paddingHorizontal: 20 },
   // Meeting modal
-  overlay: {
+  modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(33,34,45,0.5)',
   },
+  keyboardWrap: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
   modal: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    flexShrink: 1,
     backgroundColor: Colors.paper,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
+    overflow: 'hidden',
+    ...Shadow.shell,
+  },
+  modalScrollContent: {
     padding: 20,
     gap: 16,
   },

@@ -52,13 +52,19 @@ export function NotificationPanel({
               <View
                 style={[
                   styles.notifItemIcon,
-                  n.icon === 'calendar' ? styles.notifItemIconBlue : styles.notifItemIconLavender,
+                  n.tone === 'blue' || n.icon === 'calendar'
+                    ? styles.notifItemIconBlue
+                    : styles.notifItemIconLavender,
                 ]}
               >
                 <Icon
                   name={n.icon}
                   size={16}
-                  color={n.icon === 'calendar' ? Colors.blueDark : Colors.lavenderDark}
+                  color={
+                    n.tone === 'blue' || n.icon === 'calendar'
+                      ? Colors.blueDark
+                      : Colors.lavenderDark
+                  }
                 />
               </View>
               <View style={styles.notifCopy}>

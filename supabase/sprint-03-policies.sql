@@ -34,7 +34,7 @@ create policy swap_messages_insert_sender
       select 1
       from public.swaps s
       where s.id = swap_messages.swap_id
-        and s.status in ('accepted', 'completed')
+        and s.status = 'accepted'
         and (s.requester_id = (select auth.uid()) or s.recipient_id = (select auth.uid()))
     )
   );

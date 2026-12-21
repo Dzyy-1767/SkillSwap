@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { Marker, type Region } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography } from '@/constants/theme';
@@ -9,12 +9,13 @@ import type { MeetingCoordinate } from '@/constants/types';
 import type { MeetingLocationPickerProps } from './meetingLocationTypes';
 
 const DEFAULT_COORDINATE: MeetingCoordinate = { latitude: -2.5, longitude: 118 };
+const FOCUSED_DELTA = 0.008;
 
-function getRegion(coordinate: MeetingCoordinate, isDefault: boolean) {
+function getRegion(coordinate: MeetingCoordinate, isDefault: boolean): Region {
   return {
     ...coordinate,
-    latitudeDelta: isDefault ? 42 : 0.008,
-    longitudeDelta: isDefault ? 80 : 0.008,
+    latitudeDelta: isDefault ? 42 : FOCUSED_DELTA,
+    longitudeDelta: isDefault ? 80 : FOCUSED_DELTA,
   };
 }
 
@@ -24,14 +25,46 @@ export function MeetingLocationPicker({
   onConfirm,
 }: MeetingLocationPickerProps) {
   const mapRef = useRef<MapView | null>(null);
+  const isMapReadyRef = useRef(false);
+  const pendingRegionRef = useRef<Region | null>(null);
+  const currentDeltaRef = useRef({
+    latitudeDelta: initialCoordinate ? FOCUSED_DELTA : 42,
+    longitudeDelta: initialCoordinate ? FOCUSED_DELTA : 80,
+  });
   const [coordinate, setCoordinate] = useState<MeetingCoordinate | null>(initialCoordinate);
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState('');
 
-  const centerMap = (nextCoordinate: MeetingCoordinate) => {
+  const animateTo = useCallback((region: Region, duration = 350) => {
+    if (!isMapReadyRef.current || !mapRef.current) {
+      pendingRegionRef.current = region;
+      return;
+    }
+    mapRef.current.animateToRegion(region, duration);
+  }, []);
+
+  const centerMap = useCallback((nextCoordinate: MeetingCoordinate, keepZoom = false) => {
     setCoordinate(nextCoordinate);
-    mapRef.current?.animateToRegion(getRegion(nextCoordinate, false), 350);
-  };
+    const current = currentDeltaRef.current;
+    const isWideView = current.latitudeDelta > 0.25 || current.longitudeDelta > 0.25;
+    const region: Region = keepZoom && !isWideView
+      ? {
+          ...nextCoordinate,
+          latitudeDelta: current.latitudeDelta,
+          longitudeDelta: current.longitudeDelta,
+        }
+      : getRegion(nextCoordinate, false);
+    animateTo(region, 350);
+  }, [animateTo]);
+
+  const handleMapReady = useCallback(() => {
+    isMapReadyRef.current = true;
+    const pending = pendingRegionRef.current;
+    if (pending && mapRef.current) {
+      pendingRegionRef.current = null;
+      mapRef.current.animateToRegion(pending, 350);
+    }
+  }, []);
 
   const locateCurrentPosition = async () => {
     setIsLocating(true);
@@ -49,7 +82,7 @@ export function MeetingLocationPicker({
       centerMap({
         latitude: current.coords.latitude,
         longitude: current.coords.longitude,
-      });
+      }, false);
     } catch {
       setLocationError('Lokasi perangkat gagal dibaca. Coba pilih titik dengan menggeser peta.');
     } finally {
@@ -72,7 +105,7 @@ export function MeetingLocationPicker({
         </TouchableOpacity>
         <View style={styles.headerCopy}>
           <Text style={styles.title}>Pilih titik temu</Text>
-          <Text style={styles.subtitle}>Pilih lokasi umum yang aman untuk bertemu.</Text>
+          <Text style={styles.subtitle}>Ketuk peta atau geser pin ke lokasi pertemuan.</Text>
         </View>
       </View>
 
@@ -81,7 +114,14 @@ export function MeetingLocationPicker({
           ref={mapRef}
           style={StyleSheet.absoluteFill}
           initialRegion={getRegion(startingCoordinate, !initialCoordinate)}
-          onPress={(event) => setCoordinate(event.nativeEvent.coordinate)}
+          onMapReady={handleMapReady}
+          onRegionChangeComplete={(region) => {
+            currentDeltaRef.current = {
+              latitudeDelta: region.latitudeDelta,
+              longitudeDelta: region.longitudeDelta,
+            };
+          }}
+          onPress={(event) => centerMap(event.nativeEvent.coordinate, true)}
           showsCompass
           toolbarEnabled={false}
         >
@@ -91,7 +131,7 @@ export function MeetingLocationPicker({
               title="Titik temu"
               description="Lokasi ini akan dibagikan dengan peserta swap."
               draggable
-              onDragEnd={(event) => setCoordinate(event.nativeEvent.coordinate)}
+              onDragEnd={(event) => centerMap(event.nativeEvent.coordinate, true)}
             />
           )}
         </MapView>

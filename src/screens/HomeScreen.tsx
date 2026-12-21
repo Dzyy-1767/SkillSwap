@@ -25,6 +25,10 @@ import { Toast } from '@/components/Toast';
 export default function HomeScreen() {
   const {
     students,
+    followSummaries,
+    followBusyIds,
+    refreshFollowSummaries,
+    toggleFollow,
     profile,
     authUser,
     discoverLoading,
@@ -56,12 +60,13 @@ export default function HomeScreen() {
       await Promise.all([
         reloadProfile({ silent: true }),
         reloadDiscover({ silent: true }),
+        refreshFollowSummaries({ silent: true }),
         refreshNotifications(),
       ]);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshNotifications, reloadDiscover, reloadProfile]);
+  }, [refreshFollowSummaries, refreshNotifications, reloadDiscover, reloadProfile]);
 
   useFocusEffect(
     useCallback(() => {
@@ -71,9 +76,10 @@ export default function HomeScreen() {
       }
       void Promise.all([
         reloadDiscover({ silent: true }),
+        refreshFollowSummaries({ silent: true }),
         refreshNotifications(),
       ]);
-    }, [refreshNotifications, reloadDiscover])
+    }, [refreshFollowSummaries, refreshNotifications, reloadDiscover])
   );
   const now = new Date();
   const firstName = profile.name.trim().split(/\s+/)[0] || 'there';
@@ -188,6 +194,7 @@ export default function HomeScreen() {
             <StudentCard
               key={student.id}
               student={student}
+              followStatus={followSummaries[student.id]?.status}
               featured={i === 0}
               onView={() => setSelected(student)}
             />
@@ -252,7 +259,16 @@ export default function HomeScreen() {
                       if (!success) showToast('Notifikasi belum ditandai dibaca.');
                     });
                     setNotifOpen(false);
-                    if (n.relatedSwapId) router.push('/(tabs)/swaps');
+                    if (n.relatedSwapId) {
+                      router.push('/(tabs)/swaps');
+                    } else if (n.actorId) {
+                      const actorStudent = students.find((student) => student.id === n.actorId);
+                      if (actorStudent) {
+                        setSelected(actorStudent);
+                      } else {
+                        showToast('Profil ini saat ini tidak tersedia di Discover.');
+                      }
+                    }
                   }}
                   activeOpacity={0.7}
                   accessibilityRole="button"
@@ -261,13 +277,19 @@ export default function HomeScreen() {
                   <View
                     style={[
                       styles.notifItemIcon,
-                      n.icon === 'calendar' ? styles.notifItemIconBlue : styles.notifItemIconLavender,
+                      n.tone === 'blue' || n.icon === 'calendar'
+                        ? styles.notifItemIconBlue
+                        : styles.notifItemIconLavender,
                     ]}
                   >
                     <Icon
                       name={n.icon}
                       size={16}
-                      color={n.icon === 'calendar' ? Colors.blueDark : Colors.lavenderDark}
+                      color={
+                        n.tone === 'blue' || n.icon === 'calendar'
+                          ? Colors.blueDark
+                          : Colors.lavenderDark
+                      }
                     />
                   </View>
                   <View style={styles.notifCopy}>
@@ -286,6 +308,9 @@ export default function HomeScreen() {
       {selected && (
         <ProfileSheet
           student={selected}
+          followSummary={followSummaries[selected.id]}
+          followBusy={Boolean(followBusyIds[selected.id])}
+          onToggleFollow={() => { void toggleFollow(selected); }}
           onClose={() => setSelected(null)}
           onRequest={() => { void submitRequest(selected); }}
         />
